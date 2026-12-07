@@ -2,6 +2,13 @@
 
 A fast, native macOS code and text editor built with Swift, AppKit, and SwiftUI.
 
+## Download
+
+Grab the ready-to-use macOS Apple Silicon (`arm64`) `.dmg` or `.zip` from the [Latest Release](https://github.com/MOhammed-Ram/sable/releases/latest):
+
+- Open `Sable-v1.0.0-macOS-arm64.dmg` and drag **Sable.app** into **Applications** (or unzip `Sable-v1.0.0-macOS-arm64.zip`).
+- *Note for first launch on another Mac (not Apple-notarized):* run `xattr -cr /Applications/Sable.app` once, or build locally from source below.
+
 ## Features
 
 - **Native macOS Performance**: Custom AppKit `NSTextView` engine with CoreGraphics line-number gutter, syntax-colored interactive minimap, indent guides, invisible whitespace rendering, and a Large File fast path (`≥ 1.5 MB`).
