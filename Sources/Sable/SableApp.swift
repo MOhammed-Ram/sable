@@ -14,7 +14,7 @@ extension FocusedValues {
 
 @MainActor
 final class SableAppDelegate: NSObject, NSApplicationDelegate {
-    static let sharedWorkspace = WorkspaceState(restorePreviousSession: true)
+    static let sharedWorkspace = WorkspaceState(restorePreviousSession: !SnapshotDirector.isActive)
     static var hasClaimedInitialWindow = false
     static var openWorkspaces: [WorkspaceState] = [sharedWorkspace]
 
@@ -22,6 +22,13 @@ final class SableAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         Self.sharedWorkspace.applyWindowAppearance()
+
+        if SnapshotDirector.isActive {
+            Task { @MainActor in
+                await SnapshotDirector.run(workspace: Self.sharedWorkspace)
+            }
+            return
+        }
 
         let args = Array(CommandLine.arguments.dropFirst())
         var idx = 0

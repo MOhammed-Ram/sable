@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sable — Fast, Native macOS Code &amp; Text Editor</title>
+  <meta name="description" content="Sable is a fast, lightweight, open-source native macOS code and text editor built with Swift, AppKit, and SwiftUI. Multi-cursor editing, Goto Anything, built-in PTY terminal, Git branch switching, and Hot Exit scratchpads in a 1.4 MB app." />
+  <meta name="keywords" content="macOS code editor, native macOS text editor, Swift text editor, Sublime Text alternative macOS, Notepad++ alternative Mac, lightweight code editor macOS, AppKit editor, multi-cursor editor Mac" />
+  <meta name="author" content="Mohamed Ramadan" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://mohammed-ram.github.io/sable/" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+
+  <!-- OpenGraph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Sable" />
+  <meta property="og:title" content="Sable — Fast, Native macOS Code &amp; Text Editor" />
+  <meta property="og:description" content="Sublime-grade multi-cursor editing, Goto Anything, integrated PTY terminal, and Git branch switching — built natively in Swift, AppKit, and SwiftUI (1.4 MB)." />
+  <meta property="og:url" content="https://mohammed-ram.github.io/sable/" />
+  <meta property="og:image" content="https://mohammed-ram.github.io/sable/assets/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta property="og:image:alt" content="Sable native macOS code editor interface with multi-cursor selection and minimap" />
+
+  <!-- Twitter / X -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Sable — Fast, Native macOS Code &amp; Text Editor" />
+  <meta name="twitter:description" content="Lightweight native macOS editor built with Swift, AppKit, and SwiftUI. Multi-cursor, Goto Anything, built-in terminal, and Git branch switcher in 1.4 MB." />
+  <meta name="twitter:image" content="https://mohammed-ram.github.io/sable/assets/social-preview.png" />
+
+  <!-- Structured Data (JSON-LD) for Google Rich Results -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Sable",
+    "alternateName": "Sable Editor",
+    "description": "A fast, lightweight, open-source native macOS code and text editor built with Swift, AppKit, and SwiftUI featuring multi-cursor editing, Goto Anything, an integrated PTY terminal, and Git branch switching.",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS 14.0+",
+    "softwareVersion": "1.0.0",
+    "fileSize": "1.4MB",
+    "url": "https://mohammed-ram.github.io/sable/",
+    "downloadUrl": "https://github.com/MOhammed-Ram/sable/releases/latest",
+    "codeRepository": "https://github.com/MOhammed-Ram/sable",
+    "license": "https://opensource.org/licenses/MIT",
+    "screenshot": "https://mohammed-ram.github.io/sable/assets/hero-dark.png",
+    "author": {
+      "@type": "Person",
+      "name": "Mohamed Ramadan",
+      "url": "https://github.com/MOhammed-Ram"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #111317;
+      --surface: #171a21;
+      --surface-hover: #1e222b;
+      --border: #262b36;
+      --text: #f2f4f8;
+      --muted: #98a2b3;
+      --accent: #0a84ff;
+      --accent-soft: rgba(10, 132, 255, 0.14);
+      --teal: #5fb4b4;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      line-height: 1.55;
+      background: var(--bg);
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(17, 19, 23, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+    }
+
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    nav a:hover { color: var(--text); }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      padding: 8px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      transition: background 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      background: var(--surface-hover);
+      border-color: #363d4d;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: #0074e8;
+      border-color: #0074e8;
+    }
+
+    .btn-lg {
+      padding: 11px 20px;
+      font-size: 15px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 76px 0 48px;
+      text-align: center;
+    }
+
+    .meta-note {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--teal);
+      background: rgba(95, 180, 180, 0.1);
+      border: 1px solid rgba(95, 180, 180, 0.24);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      font-size: clamp(36px, 5.2vw, 56px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
+      max-width: 780px;
+      margin: 0 auto 18px;
+    }
+
+    .hero-sub {
+      font-size: 18px;
+      color: var(--muted);
+      max-width: 620px;
+      margin: 0 auto 28px;
+    }
+
+    .hero-cta {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .hero-trust {
+      font-size: 13px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Interactive Screenshot Showcase */
+    .showcase {
+      padding: 20px 0 72px;
+    }
+
+    .view-switcher {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 18px;
+    }
+
+    .switch-btn {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .switch-btn:hover {
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .switch-btn.active {
+      color: var(--text);
+      background: var(--surface);
+      border-color: var(--border);
+    }
+
+    .window-frame {
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .window-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .caption {
+      text-align: center;
+      margin-top: 12px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Features Grid */
+    .section {
+      padding: 64px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .section-head {
+      margin-bottom: 36px;
+      max-width: 640px;
+    }
+
+    .section-head h2 {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+
+    .section-head p {
+      font-size: 15.5px;
+      color: var(--muted);
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+    }
+
+    .card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* Shortcuts & CLI */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .shortcut-table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      font-size: 13.5px;
+    }
+
+    .shortcut-table tr {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .shortcut-table tr:last-child { border-bottom: none; }
+
+    .shortcut-table td {
+      padding: 11px 16px;
+    }
+
+    .shortcut-table td:first-child {
+      font-family: var(--font-mono);
+      color: var(--text);
+      width: 150px;
+      white-space: nowrap;
+    }
+
+    .shortcut-table td:last-child {
+      color: var(--muted);
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 2px 6px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+    }
+
+    pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: #d8dee9;
+      overflow-x: auto;
+      line-height: 1.7;
+    }
+
+    .code-comment { color: #6e7b8b; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 20px;
+    }
+
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 860px) {
+      .grid-3, .two-col { grid-template-columns: 1fr; }
+      nav { display: none; }
+      .hero { padding-top: 48px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-inner">
+      <a href="./" class="brand">
+        <img src="assets/icon.png" alt="Sable icon" />
+        <span>Sable</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#shortcuts">Shortcuts</a>
+        <a href="#install">Install</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn" href="https://github.com/MOhammed-Ram/sable" rel="noopener">GitHub</a>
+        <a class="btn btn-primary" href="https://github.com/MOhammed-Ram/sable/releases/latest">Download v1.0.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="meta-note">v1.0.0 &middot; macOS 14+ Apple Silicon &middot; 1.4 MB native</div>
+        <h1>A fast, native macOS code &amp; text editor.</h1>
+        <p class="hero-sub">
+          Built from scratch in Swift, AppKit, and SwiftUI with multi-cursor editing, Goto Anything, an integrated PTY terminal, and Hot Exit scratchpads.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="https://github.com/MOhammed-Ram/sable/releases/latest">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download for macOS (.dmg)
+          </a>
+          <a class="btn btn-lg" href="https://github.com/MOhammed-Ram/sable" rel="noopener">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+            View Source on GitHub
+          </a>
+        </div>
+        <p class="hero-trust">Open source (MIT) &middot; Zero Electron &middot; Zero third-party dependencies</p>
+      </div>
+    </section>
+
+    <section class="showcase" aria-label="Application screenshots">
+      <div class="container">
+        <div class="view-switcher" role="tablist" aria-label="Screenshot views">
+          <button class="switch-btn active" role="tab" aria-selected="true" data-src="assets/hero-dark.png" data-caption="Native macOS Dark theme with 18 simultaneous cursors, indent guides, code folding, Git branch switcher, and minimap.">Multi-Cursor &amp; Dark Mode</button>
+          <button class="switch-btn" role="tab" aria-selected="false" data-src="assets/terminal.png" data-caption="Integrated POSIX PTY shell drawer with ANSI truecolor output and one-click Run button (⌘B).">Integrated Terminal</button>
+          <button class="switch-btn" role="tab" aria-selected="false" data-src="assets/goto-anything.png" data-caption="Subsequence fuzzy matching across workspace files, :line numbers, @symbols, and commands.">Goto Anything (⌘P)</button>
+          <button class="switch-btn" role="tab" aria-selected="false" data-src="assets/markdown-mariana.png" data-caption="Live side-by-side Markdown preview (⇧⌘V) shown with the Mariana theme.">Markdown Preview</button>
+          <button class="switch-btn" role="tab" aria-selected="false" data-src="assets/light.png" data-caption="Native macOS Light mode with crisp SF Mono typography and syntax highlighting.">Native Light Mode</button>
+        </div>
+
+        <div class="window-frame">
+          <img id="showcase-img" src="assets/hero-dark.png" alt="Sable native macOS code editor screenshot" width="1360" height="860" />
+        </div>
+        <p id="showcase-caption" class="caption">Native macOS Dark theme with 18 simultaneous cursors, indent guides, code folding, Git branch switcher, and minimap.</p>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for speed, designed for macOS</h2>
+          <p>Everything you reach for in a daily-driver code and text editor without the memory footprint of a bundled browser.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </div>
+            <h3>True Multi-Cursor Editing</h3>
+            <p>Select next occurrence with <code>⌘D</code>, all occurrences with <code>⌃⌘G</code>, place cursors with <code>⌥</code>-click or <code>⌃⇧↑/↓</code>, and paste multi-line clipboards one line per cursor.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            </div>
+            <h3>Built-in PTY Terminal &amp; Runner</h3>
+            <p>Toggle an interactive <code>zsh</code> shell with <code>⌃`</code> or press <code>⌘B</code> (or the tab-bar Run button) to execute Python, Node, TypeScript, Swift, Shell, Go, Rust, Ruby, and C/C++ scripts.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <h3>Goto Anything &amp; Project Search</h3>
+            <p>Fuzzy-jump to workspace files (<code>⌘P</code>), jump to lines (<code>:42</code>) or symbols (<code>@func</code>), search across your entire folder with regex (<code>⇧⌘F</code>), and compare any two files side by side.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            </div>
+            <h3>Git Branch Switcher &amp; Diff Gutter</h3>
+            <p>Switch or create local branches directly from the status bar or Command Palette, fetch/pull updates, see modified badges in the sidebar, and track changed lines in the gutter.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            </div>
+            <h3>Hot Exit &amp; Live File Watching</h3>
+            <p>Unsaved scratchpads, open tabs, split panes, and cursor positions survive quits automatically. External disk edits reload cleanly, with a Follow Tail mode for live logs.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </div>
+            <h3>Power Utilities &amp; Zen Mode</h3>
+            <p>Non-destructive code folding, bookmarks, autocomplete + custom <code>snippets.json</code>, JSON format/minify, sort/dedupe, Base64/URL transforms, live Markdown preview, and Zen mode.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="shortcuts" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Familiar shortcuts &amp; CLI workflow</h2>
+          <p>Muscle memory from Sublime Text and macOS works out of the box, paired with a lightweight <code>sable</code> terminal launcher.</p>
+        </div>
+
+        <div class="two-col">
+          <table class="shortcut-table">
+            <tbody>
+              <tr><td><kbd>⌘P</kbd> / <kbd>⇧⌘P</kbd></td><td>Goto Anything / Command Palette</td></tr>
+              <tr><td><kbd>⌘D</kbd> / <kbd>⌃⌘G</kbd></td><td>Quick Add Next / Select All Occurrences</td></tr>
+              <tr><td><kbd>⌥</kbd>-Click</td><td>Add or remove a cursor anywhere</td></tr>
+              <tr><td><kbd>⌃`</kbd> / <kbd>⌘B</kbd></td><td>Toggle Terminal / Run Active Script</td></tr>
+              <tr><td><kbd>⌘F</kbd> / <kbd>⇧⌘F</kbd></td><td>Find in File / Find in Files across project</td></tr>
+              <tr><td><kbd>⌥⌘[</kbd> / <kbd>⌥⌘]</kbd></td><td>Fold / Unfold Code Block</td></tr>
+              <tr><td><kbd>⌘F2</kbd> / <kbd>F2</kbd></td><td>Toggle Gutter Bookmark / Jump Next</td></tr>
+              <tr><td><kbd>⇧⌘V</kbd> / <kbd>⌃⇧⌘F</kbd></td><td>Markdown Preview / Zen Mode</td></tr>
+            </tbody>
+          </table>
+
+          <div id="install">
+            <pre><span class="code-comment"># Build locally on macOS 14+ (Xcode / Swift 6)</span>
+git clone https://github.com/MOhammed-Ram/sable.git
+cd sable
+swift test
+./scripts/build-app.sh release
+
+<span class="code-comment"># Install the terminal CLI</span>
+./scripts/install-cli.sh
+sable .
+sable app.swift:42
+pbpaste | sable</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>Sable &mdash; Open-source native macOS editor (MIT License)</span>
+      <div class="footer-links">
+        <a href="https://github.com/MOhammed-Ram/sable">GitHub</a>
+        <a href="https://github.com/MOhammed-Ram/sable/releases/latest">Releases</a>
+        <a href="https://github.com/MOhammed-Ram/sable/issues">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const img = document.getElementById('showcase-img');
+    const caption = document.getElementById('showcase-caption');
+    const buttons = document.querySelectorAll('.switch-btn');
+
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        buttons.forEach(b => {
+          b.classList.remove('active');
+          b.setAttribute('aria-selected', 'false');
+        });
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+        img.src = btn.dataset.src;
+        caption.textContent = btn.dataset.caption;
+      });
+    });
+  </script>
+</body>
+</html>

@@ -33,7 +33,7 @@ public struct SidebarView: View {
         let theme = workspace.theme
 
         ZStack {
-            if theme.usesNativeVibrancy {
+            if theme.usesNativeVibrancy && !SnapshotDirector.isActive {
                 VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
             } else {
                 theme.sidebarBackground

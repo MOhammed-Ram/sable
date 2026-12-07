@@ -339,6 +339,7 @@ public final class WorkspaceState {
     }
 
     public func saveSessionNow() {
+        if SnapshotDirector.isActive { return }
         func serializePane(_ pane: EditorPane) -> PersistedPane {
             let docs = pane.tabs.map { doc -> PersistedDocument in
                 let shouldPersistContent = (doc.fileURL == nil) || doc.isDirty

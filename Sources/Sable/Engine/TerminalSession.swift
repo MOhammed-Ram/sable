@@ -44,13 +44,17 @@ public final class TerminalSession: Identifiable {
     public func start(cols: UInt16 = 100, rows: UInt16 = 24) {
         guard !isRunning else { return }
 
-        let shellPath = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        // Snapshot mode uses a clean, config-free zsh so screenshots never show personal prompts
+        let cleanShell = SnapshotDirector.isActive
+        let shellPath = cleanShell ? "/bin/zsh" : (ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
         let shellName = URL(fileURLWithPath: shellPath).lastPathComponent
         self.title = shellName
 
         // Prepare C strings BEFORE forkpty so child only executes async-signal-safe calls
         let cShell = strdup(shellPath)
-        let cArg0 = strdup("-" + shellName) // login interactive shell so PATH/zshrc load cleanly
+        let cArg0 = strdup(cleanShell ? shellName : "-" + shellName) // login interactive shell so PATH/zshrc load cleanly
+        let cArg1: UnsafeMutablePointer<CChar>? = cleanShell ? strdup("-f") : nil
+        let cPS1: UnsafeMutablePointer<CChar>? = cleanShell ? strdup("PS1=%F{cyan}%1~%f %F{magenta}>%f ") : nil
         let cCwd = strdup(workingDirectory.path)
         let cTerm = strdup("TERM=xterm-256color")
         let cColorTerm = strdup("COLORTERM=truecolor")
@@ -66,8 +70,9 @@ public final class TerminalSession: Identifiable {
             if let cTerm { _ = Darwin.putenv(cTerm) }
             if let cColorTerm { _ = Darwin.putenv(cColorTerm) }
             if let cLang { _ = Darwin.putenv(cLang) }
+            if let cPS1 { _ = Darwin.putenv(cPS1) }
 
-            var argv: [UnsafeMutablePointer<CChar>?] = [cArg0, nil]
+            var argv: [UnsafeMutablePointer<CChar>?] = cArg1 != nil ? [cArg0, cArg1, nil] : [cArg0, nil]
             if let cShell {
                 Darwin.execv(cShell, &argv)
             }
@@ -77,6 +82,8 @@ public final class TerminalSession: Identifiable {
         // Parent cleanup of C copies
         free(cShell)
         free(cArg0)
+        free(cArg1)
+        free(cPS1)
         free(cCwd)
         free(cTerm)
         free(cColorTerm)

@@ -4,9 +4,19 @@ public struct OverlayPaletteView: View {
     @Bindable public var workspace: WorkspaceState
     public let mode: OverlayMode
 
-    @State private var query: String = ""
+    @State private var query: String
     @State private var selectedIndex: Int = 0
     @FocusState private var isInputFocused: Bool
+
+    public init(workspace: WorkspaceState, mode: OverlayMode) {
+        self.workspace = workspace
+        self.mode = mode
+        if case .gotoAnything(let prefix) = mode {
+            self._query = State(initialValue: prefix)
+        } else {
+            self._query = State(initialValue: "")
+        }
+    }
 
     private struct PaletteItem: Identifiable {
         let id: String
@@ -333,16 +343,19 @@ public struct OverlayPaletteView: View {
             let key = doc.fileURL?.standardizedFileURL.path ?? "buffer:\(doc.id.uuidString)"
             seenPaths.insert(key)
             let name = doc.displayName
-            if let m = FuzzyMatcher.match(query: fileQuery, target: name) {
+            let rel = doc.fileURL != nil ? relativePath(for: doc.fileURL!) : name
+            let matchOnName = FuzzyMatcher.match(query: fileQuery, target: name)
+            let matchOnRel = matchOnName == nil ? FuzzyMatcher.match(query: fileQuery, target: rel) : nil
+            if let m = matchOnName ?? matchOnRel {
                 results.append(
                     PaletteItem(
                         id: "open-\(doc.id.uuidString)",
                         title: name,
-                        subtitle: doc.fileURL != nil ? relativePath(for: doc.fileURL!) : "Open Buffer",
+                        subtitle: doc.fileURL != nil ? rel : "Open Buffer",
                         badge: targetLine.map { ":\($0)" } ?? "Open",
                         icon: doc.language.sfSymbolName,
-                        matchedIndices: m.matchedIndices,
-                        score: m.score + 40,
+                        matchedIndices: matchOnName != nil ? m.matchedIndices : [],
+                        score: m.score + (matchOnName != nil ? 45 : 25),
                         action: {
                             if let url = doc.fileURL {
                                 workspace.openFile(url, line: targetLine)
