@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Sable CLI launcher: open files, folders, file:line targets, or piped stdin in Sable.app
+set -euo pipefail
+
+SCRIPT_PATH="$0"
+while [[ -L "$SCRIPT_PATH" ]]; do
+    LINK_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$LINK_DIR/$SCRIPT_PATH"
+done
+REPO_ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+
+APP_PATH="/Applications/Sable.app"
+if [[ ! -d "$APP_PATH" ]]; then
+    APP_PATH="$REPO_ROOT/build/Sable.app"
+fi
+
+if [[ ! -d "$APP_PATH" ]]; then
+    echo "Error: Sable.app not found in /Applications or build/" >&2
+    exit 1
+fi
+
+# Handle piped stdin (e.g. `pbpaste | sable` or `echo "hi" | sable`)
+if [[ ! -t 0 && $# -eq 0 ]]; then
+    TMP_FILE="/tmp/sable-stdin-$$.txt"
+    cat > "$TMP_FILE"
+    open -a "$APP_PATH" "$TMP_FILE"
+    exit 0
+fi
+
+if [[ $# -eq 0 ]]; then
+    open -a "$APP_PATH"
+    exit 0
+fi
+
+ARGS=()
+for arg in "$@"; do
+    # Resolve relative paths while preserving optional :line suffix
+    if [[ -e "$arg" ]]; then
+        ARGS+=("$(cd "$(dirname "$arg")" && pwd)/$(basename "$arg")")
+    elif [[ "$arg" =~ ^(.+):([0-9]+)$ && -e "${BASH_REMATCH[1]}" ]]; then
+        F="${BASH_REMATCH[1]}"
+        L="${BASH_REMATCH[2]}"
+        ABS="$(cd "$(dirname "$F")" && pwd)/$(basename "$F")"
+        ARGS+=("${ABS}:${L}")
+    else
+        # Create new file path relative to current working directory
+        if [[ "$arg" = /* ]]; then
+            ARGS+=("$arg")
+        else
+            ARGS+=("$(pwd)/$arg")
+        fi
+    fi
+done
+
+# If any arg has :line syntax and app isn't running, pass via --args; otherwise open directly
+HAS_LINE=0
+for a in "${ARGS[@]}"; do
+    if [[ "$a" =~ :[0-9]+$ ]]; then HAS_LINE=1; fi
+done
+
+if [[ "$HAS_LINE" -eq 1 ]]; then
+    open -a "$APP_PATH" --args "${ARGS[@]}"
+else
+    open -a "$APP_PATH" "${ARGS[@]}"
+fi

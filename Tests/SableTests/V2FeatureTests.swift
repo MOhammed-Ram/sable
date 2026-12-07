@@ -1,0 +1,190 @@
+import XCTest
+@testable import Sable
+
+final class V2FeatureTests: XCTestCase {
+    func testTextTransformUtilities() throws {
+        XCTAssertEqual(TextTransformEngine.sortLines("banana\nApple\ncherry\n"), "Apple\nbanana\ncherry\n")
+        XCTAssertEqual(TextTransformEngine.removeDuplicateLines("a\nb\na\nc\nb"), "a\nb\nc")
+        XCTAssertEqual(TextTransformEngine.trimTrailingWhitespace("hello   \nworld\t\t\n"), "hello\nworld\n")
+        XCTAssertEqual(TextTransformEngine.joinLines("one\n  two \n\n three"), "one two three")
+
+        XCTAssertEqual(TextTransformEngine.transformCase("hello_world_test", to: .camelCase), "helloWorldTest")
+        XCTAssertEqual(TextTransformEngine.transformCase("helloWorldTest", to: .snakeCase), "hello_world_test")
+        XCTAssertEqual(TextTransformEngine.transformCase("helloWorldTest", to: .kebabCase), "hello-world-test")
+
+        let formatted = try TextTransformEngine.formatJSON("{\"b\":1,\"a\":2}", pretty: true)
+        XCTAssertTrue(formatted.contains("\n"))
+        let minified = try TextTransformEngine.formatJSON(formatted, pretty: false)
+        XCTAssertFalse(minified.contains("\n"))
+
+        XCTAssertEqual(TextTransformEngine.wordCount(in: "one two\nthree  four"), 4)
+        XCTAssertEqual(TextTransformEngine.lineCount(in: "a\nb\nc"), 3)
+    }
+
+    func testCodeFoldingDetection() {
+        let swiftCode = """
+        struct Example {
+            func greet() {
+                print("hi")
+            }
+        }
+        """
+        let regions = CodeFoldingEngine.detectRegions(in: swiftCode, language: .swift)
+        XCTAssertEqual(regions.count, 2)
+        XCTAssertEqual(regions[0].startLine, 1)
+        XCTAssertEqual(regions[0].endLine, 5)
+        XCTAssertEqual(regions[1].startLine, 2)
+        XCTAssertEqual(regions[1].endLine, 4)
+
+        let md = """
+        # Title
+        Intro text
+        ## Sub
+        Body
+        # Next
+        Done
+        """
+        let mdRegions = CodeFoldingEngine.detectRegions(in: md, language: .markdown)
+        XCTAssertTrue(mdRegions.contains(where: { $0.startLine == 1 && $0.endLine == 4 }))
+        XCTAssertTrue(mdRegions.contains(where: { $0.startLine == 3 && $0.endLine == 4 }))
+    }
+
+    func testGitUnifiedZeroDiffParsing() {
+        let diff = """
+        diff --git a/demo.swift b/demo.swift
+        --- a/demo.swift
+        +++ b/demo.swift
+        @@ -3,0 +4,2 @@
+        +let added1 = 1
+        +let added2 = 2
+        @@ -10,1 +12,1 @@
+        -let old = 1
+        +let updated = 2
+        @@ -20,2 +21,0 @@
+        -let gone1 = 1
+        -let gone2 = 2
+        """
+        let parsed = GitService.parseUnifiedZeroDiff(diff)
+        XCTAssertEqual(parsed[4], .added)
+        XCTAssertEqual(parsed[5], .added)
+        XCTAssertEqual(parsed[12], .modified)
+        XCTAssertEqual(parsed[21], .deleted)
+    }
+
+    func testSessionPersistenceRoundTrip() {
+        let tmp = URL(fileURLWithPath: "/tmp/sable-test-session-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let doc = PersistedDocument(
+            fileURLPath: nil,
+            untitledTitle: "scratchpad",
+            content: "Hot exit preserves unsaved notes!",
+            languageRaw: SyntaxLanguage.markdown.rawValue,
+            cursorLine: 1,
+            cursorColumn: 5,
+            tabWidth: 4,
+            useSpaces: true
+        )
+        let session = PersistedSession(
+            rootFolderPath: "/tmp",
+            recentFolders: ["/tmp"],
+            recentFiles: [],
+            splitLayoutRaw: SplitLayout.twoColumns.rawValue,
+            activePaneIndex: 0,
+            primaryPane: PersistedPane(tabs: [doc], activeTabIndex: 0),
+            secondaryPane: PersistedPane(tabs: [], activeTabIndex: 0)
+        )
+
+        SessionStore.save(session, to: tmp)
+        let loaded = SessionStore.load(from: tmp)
+        XCTAssertEqual(loaded?.primaryPane.tabs.first?.content, "Hot exit preserves unsaved notes!")
+        XCTAssertEqual(loaded?.splitLayoutRaw, SplitLayout.twoColumns.rawValue)
+    }
+
+    @MainActor
+    func testCompactSidebarDefaultAndTabReorder() {
+        let ws = WorkspaceState(restorePreviousSession: false)
+        XCTAssertLessThanOrEqual(ws.sidebarWidth, 220)
+
+        ws.newTab()
+        ws.newTab()
+        let firstID = ws.primaryPane.tabs[0].id
+        let thirdID = ws.primaryPane.tabs[2].id
+        ws.moveTab(draggedID: thirdID, before: firstID, in: ws.primaryPane)
+        XCTAssertEqual(ws.primaryPane.tabs[0].id, thirdID)
+    }
+
+    @MainActor
+    func testANSITerminalBufferAndScriptRunner() {
+        let buf = ANSITerminalBuffer()
+        buf.feed("\u{1B}[1;32mOK\u{1B}[0m hello\r\nprogress 50%\rprogress 100%\u{1B}[K\r\n")
+        buf.feed("\u{1B}]7;file://localhost/tmp/demo\u{07}")
+
+        XCTAssertEqual(buf.lines[0].map(\.character), Array("OK hello"))
+        XCTAssertTrue(buf.lines[0][0].style.isBold)
+        XCTAssertNotNil(buf.lines[0][0].style.foregroundHex)
+        XCTAssertEqual(String(buf.lines[1].map(\.character)), "progress 100%")
+        XCTAssertEqual(buf.reportedDirectory, "/tmp/demo")
+
+        XCTAssertEqual(
+            TerminalSession.runCommandForFile(at: URL(fileURLWithPath: "/tmp/my script.py")),
+            "python3 '/tmp/my script.py'"
+        )
+        XCTAssertEqual(
+            TerminalSession.runCommandForFile(at: URL(fileURLWithPath: "/tmp/app.mjs")),
+            "node '/tmp/app.mjs'"
+        )
+        XCTAssertEqual(
+            TerminalSession.runCommandForFile(at: URL(fileURLWithPath: "/tmp/run.sh")),
+            "bash '/tmp/run.sh'"
+        )
+    }
+
+    func testDiffEngineAndCompletionEngine() {
+        let diff = DiffEngine.diff(left: "a\nb\nc\nd", right: "a\nB\nc\nd\ne")
+        XCTAssertEqual(diff.modifiedCount, 1)
+        XCTAssertEqual(diff.addedCount, 1)
+        XCTAssertEqual(diff.removedCount, 0)
+
+        let suggestions = CompletionEngine.suggestions(
+            prefix: "fun",
+            in: "func myCustomFunction() {}",
+            language: .swift
+        )
+        XCTAssertTrue(suggestions.contains(where: { $0.kind == .snippet && $0.label == "func" }))
+        XCTAssertTrue(suggestions.contains(where: { $0.label == "myCustomFunction" }))
+    }
+
+    func testDevTransformsAndLineEndings() {
+        let b64 = TextTransformEngine.base64Encode("Sable Editor")
+        XCTAssertEqual(TextTransformEngine.base64Decode(b64), "Sable Editor")
+
+        let urlEnc = TextTransformEngine.urlEncode("hello world&a=1")
+        XCTAssertEqual(TextTransformEngine.urlDecode(urlEnc), "hello world&a=1")
+
+        XCTAssertEqual(TextTransformEngine.convertLineEndings("a\nb\n", to: .crlf), "a\r\nb\r\n")
+        XCTAssertEqual(TextTransformEngine.convertLineEndings("a\r\nb\r\n", to: .lf), "a\nb\n")
+    }
+
+    @MainActor
+    func testBookmarksAndZenMode() {
+        let ws = WorkspaceState(restorePreviousSession: false)
+        ws.activeDocument?.cursorLine = 5
+        ws.toggleBookmarkAtCurrentLine()
+        XCTAssertTrue(ws.activeDocument?.bookmarkedLines.contains(5) == true)
+
+        ws.activeDocument?.cursorLine = 1
+        ws.jumpToNextBookmark()
+        XCTAssertEqual(ws.activeDocument?.pendingNavigation?.line, 5)
+
+        let beforeSidebar = ws.showSidebar
+        ws.toggleZenMode()
+        XCTAssertTrue(ws.isZenMode)
+        XCTAssertFalse(ws.showSidebar)
+        XCTAssertFalse(ws.showStatusBar)
+
+        ws.toggleZenMode()
+        XCTAssertFalse(ws.isZenMode)
+        XCTAssertEqual(ws.showSidebar, beforeSidebar)
+    }
+}

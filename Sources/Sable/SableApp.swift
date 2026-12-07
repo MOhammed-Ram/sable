@@ -1,0 +1,539 @@
+import AppKit
+import SwiftUI
+
+private struct WorkspaceFocusedValueKey: FocusedValueKey {
+    typealias Value = WorkspaceState
+}
+
+extension FocusedValues {
+    var workspace: WorkspaceState? {
+        get { self[WorkspaceFocusedValueKey.self] }
+        set { self[WorkspaceFocusedValueKey.self] = newValue }
+    }
+}
+
+@MainActor
+final class SableAppDelegate: NSObject, NSApplicationDelegate {
+    static let sharedWorkspace = WorkspaceState(restorePreviousSession: true)
+    static var hasClaimedInitialWindow = false
+    static var openWorkspaces: [WorkspaceState] = [sharedWorkspace]
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        Self.sharedWorkspace.applyWindowAppearance()
+
+        let args = Array(CommandLine.arguments.dropFirst())
+        var idx = 0
+        while idx < args.count {
+            let arg = args[idx]
+            if arg == "--stdin-file", idx + 1 < args.count {
+                let tmpPath = args[idx + 1]
+                if let text = try? String(contentsOfFile: tmpPath, encoding: .utf8) {
+                    Self.sharedWorkspace.openScratchBuffer(title: "stdin", content: text)
+                    try? FileManager.default.removeItem(atPath: tmpPath)
+                }
+                idx += 2
+                continue
+            }
+            if !arg.hasPrefix("-") {
+                openCLIPathArgument(arg)
+            }
+            idx += 1
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if url.lastPathComponent.hasPrefix("sable-stdin-") && url.path.hasPrefix("/tmp/") {
+                if let text = try? String(contentsOf: url, encoding: .utf8) {
+                    Self.sharedWorkspace.openScratchBuffer(title: "stdin", content: text)
+                    try? FileManager.default.removeItem(at: url)
+                }
+                continue
+            }
+            openExternalURL(url, line: nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationWillResignActive(_ notification: Notification) {
+        for ws in Self.openWorkspaces {
+            ws.handleApplicationWillResignActive()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        for ws in Self.openWorkspaces {
+            ws.stopAllTerminals()
+        }
+        Self.sharedWorkspace.saveSessionNow()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    private func openCLIPathArgument(_ raw: String) {
+        let expanded = (raw as NSString).expandingTildeInPath
+        if FileManager.default.fileExists(atPath: expanded) {
+            openExternalURL(URL(fileURLWithPath: expanded), line: nil)
+            return
+        }
+        if let colon = expanded.lastIndex(of: ":"),
+           let lineNum = Int(expanded[expanded.index(after: colon)...]),
+           lineNum >= 1 {
+            let filePath = String(expanded[..<colon])
+            if FileManager.default.fileExists(atPath: filePath) {
+                openExternalURL(URL(fileURLWithPath: filePath), line: lineNum)
+            }
+        }
+    }
+
+    private func openExternalURL(_ url: URL, line: Int?) {
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) {
+            if isDir.boolValue {
+                Self.sharedWorkspace.openFolder(url)
+            } else {
+                Self.sharedWorkspace.openFile(url, line: line)
+            }
+        }
+    }
+}
+
+private struct SableWindowRoot: View {
+    @State private var workspace: WorkspaceState
+
+    init() {
+        if !SableAppDelegate.hasClaimedInitialWindow {
+            SableAppDelegate.hasClaimedInitialWindow = true
+            _workspace = State(initialValue: SableAppDelegate.sharedWorkspace)
+        } else {
+            let fresh = WorkspaceState(restorePreviousSession: false)
+            SableAppDelegate.openWorkspaces.append(fresh)
+            _workspace = State(initialValue: fresh)
+        }
+    }
+
+    var body: some View {
+        MainWindowView(workspace: workspace)
+            .frame(minWidth: 760, minHeight: 480)
+            .focusedValue(\.workspace, workspace)
+            .onAppear {
+                workspace.applyWindowAppearance()
+            }
+    }
+}
+
+private struct SableAppCommands: Commands {
+    @FocusedValue(\.workspace) private var focusedWorkspace
+    @Environment(\.openWindow) private var openWindow
+
+    private var workspace: WorkspaceState {
+        focusedWorkspace ?? SableAppDelegate.sharedWorkspace
+    }
+
+    var body: some Commands {
+        // File menu
+        CommandGroup(replacing: .newItem) {
+            Button("New File") { workspace.newTab() }
+                .keyboardShortcut("n", modifiers: .command)
+
+            Button("New Window") {
+                openWindow(id: "sable-workspace")
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+
+            Button("Open Folder or File...") { workspace.openFolderPanel() }
+                .keyboardShortcut("o", modifiers: .command)
+
+            Menu("Open Recent") {
+                if workspace.recentFolders.isEmpty && workspace.recentFiles.isEmpty {
+                    Text("No Recent Items")
+                } else {
+                    if !workspace.recentFolders.isEmpty {
+                        Section("Folders") {
+                            ForEach(workspace.recentFolders, id: \.self) { folder in
+                                Button(folder.lastPathComponent) {
+                                    workspace.openFolder(folder)
+                                }
+                            }
+                        }
+                    }
+                    if !workspace.recentFiles.isEmpty {
+                        Section("Files") {
+                            ForEach(workspace.recentFiles, id: \.self) { file in
+                                Button(file.lastPathComponent) {
+                                    workspace.openFile(file)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            Button("Save") { workspace.saveActiveDocument() }
+                .keyboardShortcut("s", modifiers: .command)
+
+            Button("Save As...") { workspace.saveActiveDocumentAs() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+
+            Button("Reload from Disk") { workspace.reloadActiveDocumentFromDisk() }
+
+            Divider()
+
+            Button("Close Tab") { workspace.closeActiveTab() }
+                .keyboardShortcut("w", modifiers: .command)
+        }
+
+        // Selection, Multi-Cursor, Folding & Text Tools menu
+        CommandMenu("Selection") {
+            Button("Quick Add Next Occurrence") {
+                workspace.performEditorAction(.selectNextOccurrence)
+            }
+            .keyboardShortcut("d", modifiers: .command)
+
+            Button("Select All Occurrences") {
+                workspace.performEditorAction(.selectAllOccurrences)
+            }
+            .keyboardShortcut("g", modifiers: [.command, .control])
+
+            Button("Split Selection into Lines") {
+                workspace.performEditorAction(.splitSelectionIntoLines)
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button("Add Cursor Above") {
+                workspace.performEditorAction(.addCursorAbove)
+            }
+            .keyboardShortcut(.upArrow, modifiers: [.control, .shift])
+
+            Button("Add Cursor Below") {
+                workspace.performEditorAction(.addCursorBelow)
+            }
+            .keyboardShortcut(.downArrow, modifiers: [.control, .shift])
+
+            Button("Single Cursor") {
+                workspace.performEditorAction(.collapseCursors)
+            }
+
+            Divider()
+
+            Button("Duplicate Line or Selection") {
+                workspace.performEditorAction(.duplicateLine)
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+
+            Button("Toggle Line Comment") {
+                workspace.performEditorAction(.toggleComment)
+            }
+            .keyboardShortcut("/", modifiers: .command)
+
+            Button("Join Lines") {
+                workspace.performEditorAction(.joinLines)
+            }
+            .keyboardShortcut("j", modifiers: .command)
+
+            Button("Move Line Up") {
+                workspace.performEditorAction(.moveLineUp)
+            }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .control])
+
+            Button("Move Line Down") {
+                workspace.performEditorAction(.moveLineDown)
+            }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .control])
+
+            Divider()
+
+            Menu("Code Folding") {
+                Button("Fold Block") { workspace.performEditorAction(.foldBlock) }
+                    .keyboardShortcut("[", modifiers: [.command, .option])
+                Button("Unfold Block") { workspace.performEditorAction(.unfoldBlock) }
+                    .keyboardShortcut("]", modifiers: [.command, .option])
+                Button("Unfold All") { workspace.performEditorAction(.unfoldAll) }
+                    .keyboardShortcut("0", modifiers: [.command, .option])
+            }
+
+            Menu("Text Tools") {
+                Button("Format JSON (Pretty)") { workspace.performEditorAction(.formatJSON) }
+                Button("Minify JSON") { workspace.performEditorAction(.minifyJSON) }
+                Divider()
+                Button("Sort Lines (A → Z)") { workspace.performEditorAction(.sortLinesAsc) }
+                Button("Sort Lines (Z → A)") { workspace.performEditorAction(.sortLinesDesc) }
+                Button("Remove Duplicate Lines") { workspace.performEditorAction(.removeDuplicateLines) }
+                Button("Trim Trailing Whitespace") { workspace.performEditorAction(.trimTrailingWhitespace) }
+                Button("Convert RTF to Plain Text") { workspace.performEditorAction(.stripRTF) }
+                Divider()
+                Button("Base64 Encode") { workspace.performEditorAction(.base64Encode) }
+                Button("Base64 Decode") { workspace.performEditorAction(.base64Decode) }
+                Button("URL Encode") { workspace.performEditorAction(.urlEncode) }
+                Button("URL Decode") { workspace.performEditorAction(.urlDecode) }
+                Divider()
+                Button("Insert UUID") { workspace.performEditorAction(.insertUUID) }
+                Button("Insert ISO Timestamp") { workspace.performEditorAction(.insertTimestamp) }
+                Divider()
+                Menu("Transform Case") {
+                    ForEach(TextCaseStyle.allCases, id: \.self) { style in
+                        Button(style.rawValue) {
+                            workspace.performEditorAction(.transformCase(style))
+                        }
+                    }
+                }
+            }
+
+            Button("Edit Custom Snippets…") {
+                workspace.openSnippetsFile()
+            }
+        }
+
+        // Find menu
+        CommandMenu("Find") {
+            Button("Find...") {
+                workspace.openFindPanel(withReplace: false)
+            }
+            .keyboardShortcut("f", modifiers: .command)
+
+            Button("Find and Replace...") {
+                workspace.openFindPanel(withReplace: true)
+            }
+            .keyboardShortcut("f", modifiers: [.command, .option])
+
+            Button("Find Next") {
+                workspace.findNext()
+            }
+            .keyboardShortcut("g", modifiers: .command)
+
+            Button("Find Previous") {
+                workspace.findPrevious()
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button("Find in Files...") {
+                workspace.openProjectSearch()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+        }
+
+        // Goto & Bookmarks menu
+        CommandMenu("Goto") {
+            Button("Goto Anything...") {
+                workspace.openGotoAnything(prefix: "")
+            }
+            .keyboardShortcut("p", modifiers: .command)
+
+            Button("Command Palette...") {
+                workspace.openCommandPalette()
+            }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button("Goto Symbol...") {
+                workspace.openGotoAnything(prefix: "@")
+            }
+            .keyboardShortcut("r", modifiers: .command)
+
+            Button("Goto Line...") {
+                workspace.openGotoAnything(prefix: ":")
+            }
+            .keyboardShortcut("g", modifiers: .control)
+
+            Divider()
+
+            let f2Key = KeyEquivalent(Character(UnicodeScalar(NSF2FunctionKey)!))
+
+            Button("Toggle Bookmark") {
+                workspace.toggleBookmarkAtCurrentLine()
+            }
+            .keyboardShortcut(f2Key, modifiers: .command)
+
+            Button("Next Bookmark") {
+                workspace.jumpToNextBookmark()
+            }
+            .keyboardShortcut(f2Key, modifiers: [])
+
+            Button("Previous Bookmark") {
+                workspace.jumpToPreviousBookmark()
+            }
+            .keyboardShortcut(f2Key, modifiers: .shift)
+
+            Button("Clear Bookmarks") {
+                workspace.clearBookmarks()
+            }
+
+            Divider()
+
+            ForEach(1...9, id: \.self) { tabIdx in
+                Button("Switch to Tab \(tabIdx)") {
+                    workspace.selectTab(atOneBasedIndex: tabIdx)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(tabIdx)")), modifiers: .command)
+            }
+        }
+
+        // Git menu
+        CommandMenu("Git") {
+            if let current = workspace.gitBranch {
+                Menu("Switch Branch (\(current))") {
+                    ForEach(workspace.gitBranches, id: \.self) { branch in
+                        Button {
+                            if branch != current {
+                                workspace.switchGitBranch(to: branch)
+                            }
+                        } label: {
+                            HStack {
+                                Text(branch)
+                                if branch == current {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+                Button("Create New Branch…") {
+                    workspace.showNewBranchSheet = true
+                }
+                Divider()
+                Button("Fetch Remote") {
+                    workspace.fetchGitRemote()
+                }
+                Button("Pull (Fast-Forward)") {
+                    workspace.pullGitBranch()
+                }
+            } else {
+                Text("Open a Git repository folder to manage branches")
+            }
+        }
+
+        // Terminal menu
+        CommandMenu("Terminal") {
+            Button(workspace.showTerminal ? "Hide Terminal" : "Show Terminal") {
+                workspace.toggleTerminal()
+            }
+            .keyboardShortcut("`", modifiers: .control)
+
+            Button("New Terminal Tab") {
+                workspace.newTerminalSession()
+            }
+
+            Divider()
+
+            Button("Run Active File / Script") {
+                workspace.runActiveFileInTerminal()
+            }
+            .keyboardShortcut("b", modifiers: .command)
+
+            Button("Clear Terminal") {
+                workspace.activeTerminalSession?.clear()
+            }
+
+            Button("Restart Shell") {
+                workspace.activeTerminalSession?.restart()
+            }
+        }
+
+        // View menu
+        CommandMenu("View") {
+            Button(workspace.isZenMode ? "Exit Zen Mode" : "Enter Zen Mode") {
+                workspace.toggleZenMode()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .control, .shift])
+
+            Divider()
+
+            Button(workspace.showSidebar ? "Hide Sidebar" : "Show Sidebar") {
+                workspace.showSidebar.toggle()
+            }
+            .keyboardShortcut("\\", modifiers: .command)
+
+            Button(workspace.showMinimap ? "Hide Minimap" : "Show Minimap") {
+                workspace.showMinimap.toggle()
+            }
+
+            Button(workspace.wordWrap ? "Disable Word Wrap" : "Enable Word Wrap") {
+                workspace.wordWrap.toggle()
+            }
+            .keyboardShortcut("z", modifiers: .option)
+
+            Button(workspace.showIndentGuides ? "Hide Indent Guides" : "Show Indent Guides") {
+                workspace.showIndentGuides.toggle()
+            }
+
+            Button(workspace.showInvisibles ? "Hide Invisible Whitespace" : "Show Invisible Whitespace") {
+                workspace.showInvisibles.toggle()
+            }
+
+            Button(workspace.showMarkdownPreview ? "Hide Markdown Preview" : "Show Markdown Preview") {
+                workspace.showMarkdownPreview.toggle()
+            }
+            .keyboardShortcut("v", modifiers: [.command, .shift])
+
+            Button("Toggle Follow Tail (tail -f)") {
+                if let doc = workspace.activeDocument {
+                    doc.followTail.toggle()
+                    workspace.flashStatus(doc.followTail ? "Following tail of \(doc.displayName)" : "Stopped following tail")
+                }
+            }
+
+            Divider()
+
+            Menu("Layout") {
+                ForEach(SplitLayout.allCases) { layout in
+                    Button(layout.rawValue) {
+                        workspace.setSplitLayout(layout)
+                    }
+                }
+                Divider()
+                Button("Move Tab to Other Pane") {
+                    workspace.moveActiveTabToOtherPane()
+                }
+            }
+
+            Menu("Theme") {
+                ForEach(EditorThemeID.allCases) { id in
+                    Button(id.displayName) {
+                        workspace.themeID = id
+                    }
+                }
+            }
+
+            Divider()
+
+            Button("Increase Font Size") { workspace.fontSize += 1 }
+                .keyboardShortcut("+", modifiers: .command)
+
+            Button("Decrease Font Size") { workspace.fontSize -= 1 }
+                .keyboardShortcut("-", modifiers: .command)
+
+            Button("Reset Font Size") { workspace.fontSize = 13.5 }
+                .keyboardShortcut("0", modifiers: .command)
+        }
+    }
+}
+
+@main
+struct SableApp: App {
+    @NSApplicationDelegateAdaptor(SableAppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        WindowGroup(id: "sable-workspace") {
+            SableWindowRoot()
+        }
+        .defaultSize(width: 1220, height: 780)
+        .commands {
+            SableAppCommands()
+        }
+
+        Settings {
+            SettingsView(workspace: SableAppDelegate.sharedWorkspace)
+        }
+    }
+}
