@@ -10,6 +10,14 @@ public enum SplitLayout: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
+public enum MarkdownViewMode: String, CaseIterable, Identifiable, Sendable {
+    case source = "Source"
+    case split = "Split"
+    case preview = "Reader"
+
+    public var id: String { rawValue }
+}
+
 public enum OverlayMode: Equatable, Sendable {
     case none
     case gotoAnything(initialPrefix: String)
@@ -120,7 +128,11 @@ public final class WorkspaceState {
         didSet { UserDefaults.standard.set(showMinimap, forKey: "sable.showMinimap") }
     }
     public var showStatusBar: Bool = true
-    public var showMarkdownPreview: Bool = false
+    public var markdownViewMode: MarkdownViewMode = .source
+    public var showMarkdownPreview: Bool {
+        get { markdownViewMode != .source }
+        set { markdownViewMode = newValue ? .split : .source }
+    }
     public var wordWrap: Bool = false {
         didSet { UserDefaults.standard.set(wordWrap, forKey: "sable.wordWrap") }
     }

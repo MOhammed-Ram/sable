@@ -43,15 +43,18 @@ private struct EditorPaneView: View {
                 .zIndex(1)
 
             if let doc = pane.activeDocument {
-                if workspace.showMarkdownPreview && doc.language == .markdown {
+                if doc.language == .markdown && workspace.markdownViewMode == .preview {
+                    MarkdownPreviewView(markdown: doc.content, theme: theme)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if doc.language == .markdown && workspace.markdownViewMode == .split {
                     HSplitView {
                         EditorPaneContainer(paneID: pane.id, document: doc, workspace: workspace)
-                            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
                             .clipped()
                             .background(theme.editorBackground)
 
                         MarkdownPreviewView(markdown: doc.content, theme: theme)
-                            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
                     EditorPaneContainer(paneID: pane.id, document: doc, workspace: workspace)

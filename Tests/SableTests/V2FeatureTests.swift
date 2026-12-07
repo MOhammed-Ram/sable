@@ -201,4 +201,56 @@ final class V2FeatureTests: XCTestCase {
         XCTAssertFalse(ws.isZenMode)
         XCTAssertEqual(ws.showSidebar, beforeSidebar)
     }
+
+    func testGFMMarkdownParserTablesOrderedListsAndChecklists() {
+        let md = """
+        # Plan
+
+        | Measure | Value |
+        | --- | ---: |
+        | Size | 1.4 MB |
+        | Tests | 18 |
+
+        Three causes:
+
+        1. **First item.** Wrapped continuation line
+           still belongs to item one.
+        2. **Second item.** With `AGENTS.md` inline code.
+        3. **Third item.**
+
+        - [x] Done task
+        - [ ] Pending task
+        """
+        let blocks = MarkdownParser.parse(md)
+
+        // Verify GFM Table block parsed cleanly with 2 headers, 2 rows, and right alignment on col 2
+        let table = blocks.first {
+            if case .table = $0 { return true }
+            return false
+        }
+        guard case let .table(_, headers, alignments, rows) = table else {
+            return XCTFail("Expected parsed GFM table block")
+        }
+        XCTAssertEqual(headers, ["Measure", "Value"])
+        XCTAssertEqual(alignments, [.leading, .trailing])
+        XCTAssertEqual(rows, [["Size", "1.4 MB"], ["Tests", "18"]])
+
+        // Verify ordered list has 3 separate items with continuation joined on item 1
+        let listBlocks = blocks.compactMap { block -> [MarkdownListItem]? in
+            if case .list(_, let items) = block { return items }
+            return nil
+        }
+        XCTAssertEqual(listBlocks.count, 2)
+        XCTAssertEqual(listBlocks[0].count, 3)
+        XCTAssertTrue(listBlocks[0][0].isOrdered)
+        XCTAssertEqual(listBlocks[0][0].marker, "1.")
+        XCTAssertTrue(listBlocks[0][0].text.contains("still belongs to item one."))
+        XCTAssertEqual(listBlocks[0][1].marker, "2.")
+        XCTAssertEqual(listBlocks[0][2].marker, "3.")
+
+        // Verify task checklist items
+        XCTAssertEqual(listBlocks[1].count, 2)
+        XCTAssertEqual(listBlocks[1][0].isChecked, true)
+        XCTAssertEqual(listBlocks[1][1].isChecked, false)
+    }
 }

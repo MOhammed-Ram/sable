@@ -132,17 +132,15 @@ public struct TabBarView: View {
                 }
 
                 if pane.activeDocument?.language == .markdown {
-                    Button {
-                        workspace.showMarkdownPreview.toggle()
-                    } label: {
-                        Image(systemName: workspace.showMarkdownPreview ? "eye.fill" : "eye")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(workspace.showMarkdownPreview ? theme.accent : theme.secondaryText)
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
+                    HStack(spacing: 1) {
+                        mdModeButton(.source, icon: "doc.text", help: "Markdown Source", theme: theme)
+                        mdModeButton(.split, icon: "rectangle.split.2x1", help: "Split Preview (⇧⌘V)", theme: theme)
+                        mdModeButton(.preview, icon: "doc.richtext", help: "Formatted Reader Mode", theme: theme)
                     }
-                    .buttonStyle(.plain)
-                    .help("Toggle Markdown Preview (⇧⌘V)")
+                    .padding(2)
+                    .background(theme.tabInactiveBackground)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
 
                 Button {
@@ -204,6 +202,22 @@ public struct TabBarView: View {
         case .twoColumns: return "rectangle.split.2x1"
         case .twoRows: return "rectangle.split.1x2"
         }
+    }
+
+    private func mdModeButton(_ mode: MarkdownViewMode, icon: String, help: String, theme: EditorTheme) -> some View {
+        let isSelected = workspace.markdownViewMode == mode
+        return Button {
+            workspace.markdownViewMode = mode
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(isSelected ? theme.primaryText : theme.secondaryText)
+                .frame(width: 22, height: 18)
+                .background(isSelected ? theme.accent.opacity(theme.isDark ? 0.35 : 0.2) : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 

@@ -338,7 +338,8 @@ public struct EditorPaneContainer: NSViewRepresentable {
                 .map(\.content)
         }
 
-        let effectiveShowMinimap = workspace.showMinimap && !document.isLargeFile && !workspace.isZenMode
+        let isMarkdownSplit = (document.language == .markdown && workspace.markdownViewMode == .split)
+        let effectiveShowMinimap = workspace.showMinimap && !document.isLargeFile && !workspace.isZenMode && !isMarkdownSplit
         if composite.showMinimap != effectiveShowMinimap {
             composite.showMinimap = effectiveShowMinimap
         }

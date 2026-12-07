@@ -168,25 +168,27 @@ enum SnapshotDirector {
 
         Quick notes for shipping **Sable 1.0** on macOS.
 
+        | Check | Status | Size |
+        | --- | --- | ---: |
+        | Unit tests | `18 / 18` passing | — |
+        | arm64 archive | Signed & verified | `1.4 MB` |
+        | Disk image | Ready for release | `1.9 MB` |
+
         ## Before tagging
 
-        - Run `swift test` and make sure everything passes
-        - Build with `./scripts/build-app.sh release`
-        - Smoke-test the terminal, Goto Anything and multi-cursor
+        1. **Run tests** with `swift test` and confirm zero warnings.
+        2. **Build release** via `./scripts/build-app.sh release`.
+        3. **Smoke-test** terminal, Goto Anything, and Markdown tables.
+
+        - [x] Native macOS Dark & Light themes
+        - [x] GFM tables, ordered lists, and checklists
 
         > Keep the download under 2 MB. Native apps should feel instant.
-
-        ## Build command
 
         ```bash
         ./scripts/build-app.sh release
         open build/Sable.app
         ```
-
-        ## After release
-
-        - Update the landing page screenshots
-        - Announce on GitHub Discussions
         """
         try? notes.write(to: dir.appendingPathComponent("NOTES.md"), atomically: true, encoding: .utf8)
     }
