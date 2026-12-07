@@ -1382,6 +1382,8 @@ public final class WorkspaceState {
             case .shell: return ("sh", { "bash \(TerminalSession.shellQuote($0))" })
             case .swift: return ("swift", { "swift \(TerminalSession.shellQuote($0))" })
             case .go: return ("go", { "go run \(TerminalSession.shellQuote($0))" })
+            case .rust: return ("rs", { "rustc \(TerminalSession.shellQuote($0)) -o /tmp/sable_rs_bin && /tmp/sable_rs_bin" })
+            case .c: return ("c", { "clang \(TerminalSession.shellQuote($0)) -o /tmp/sable_c_bin && /tmp/sable_c_bin" })
             default: return nil
             }
         }()

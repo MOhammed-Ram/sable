@@ -207,7 +207,6 @@ public final class TerminalSession: Identifiable {
     /// Computes a ready-to-run shell command for common script & code file types (`⌘B`).
     public static func runCommandForFile(at url: URL) -> String? {
         let escaped = shellQuote(url.path)
-        let dirEscaped = shellQuote(url.deletingLastPathComponent().path)
         switch url.pathExtension.lowercased() {
         case "py":
             return "python3 \(escaped)"
@@ -231,14 +230,46 @@ public final class TerminalSession: Identifiable {
             return "clang \(escaped) -o /tmp/sable_c_bin && /tmp/sable_c_bin"
         case "cpp", "cc", "cxx":
             return "clang++ -std=c++20 \(escaped) -o /tmp/sable_cpp_bin && /tmp/sable_cpp_bin"
-        case "sql":
-            return "cd \(dirEscaped) && ls -la \(escaped)"
         default:
             // If file is executable on disk, run it directly
             if FileManager.default.isExecutableFile(atPath: url.path) {
                 return escaped
             }
             return nil
+        }
+    }
+
+    public static func runnerLabel(for url: URL?, language: SyntaxLanguage) -> String? {
+        if let url {
+            switch url.pathExtension.lowercased() {
+            case "py": return "Run Python"
+            case "js", "mjs", "cjs": return "Run Node"
+            case "ts", "mts": return "Run TypeScript"
+            case "sh", "bash": return "Run Bash"
+            case "zsh": return "Run Zsh"
+            case "swift": return "Run Swift"
+            case "go": return "Run Go"
+            case "rs": return "Run Rust"
+            case "rb": return "Run Ruby"
+            case "c": return "Run C"
+            case "cpp", "cc", "cxx": return "Run C++"
+            default:
+                if FileManager.default.isExecutableFile(atPath: url.path) {
+                    return "Run Executable"
+                }
+                return nil
+            }
+        }
+        switch language {
+        case .python: return "Run Python"
+        case .javascript: return "Run Node"
+        case .typescript: return "Run TypeScript"
+        case .shell: return "Run Shell"
+        case .swift: return "Run Swift"
+        case .go: return "Run Go"
+        case .rust: return "Run Rust"
+        case .c: return "Run C"
+        default: return nil
         }
     }
 

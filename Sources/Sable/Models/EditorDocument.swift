@@ -86,6 +86,14 @@ public final class EditorDocument: Identifiable {
         fileURL?.path ?? "Unsaved Buffer"
     }
 
+    public var runnerLabel: String? {
+        TerminalSession.runnerLabel(for: fileURL, language: language)
+    }
+
+    public var canRunInTerminal: Bool {
+        runnerLabel != nil
+    }
+
     public func updateFromEditorText(_ newText: String) {
         if content != newText {
             content = newText

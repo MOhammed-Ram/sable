@@ -138,6 +138,20 @@ final class V2FeatureTests: XCTestCase {
             TerminalSession.runCommandForFile(at: URL(fileURLWithPath: "/tmp/run.sh")),
             "bash '/tmp/run.sh'"
         )
+        XCTAssertEqual(
+            TerminalSession.runnerLabel(for: URL(fileURLWithPath: "/tmp/demo.py"), language: .python),
+            "Run Python"
+        )
+        XCTAssertEqual(
+            TerminalSession.runnerLabel(for: nil, language: .swift),
+            "Run Swift"
+        )
+        XCTAssertNil(
+            TerminalSession.runnerLabel(for: URL(fileURLWithPath: "/tmp/notes.txt"), language: .plainText)
+        )
+        XCTAssertNil(
+            TerminalSession.runnerLabel(for: URL(fileURLWithPath: "/tmp/data.json"), language: .json)
+        )
     }
 
     func testDiffEngineAndCompletionEngine() {

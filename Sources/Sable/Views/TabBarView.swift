@@ -109,6 +109,28 @@ public struct TabBarView: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 4) {
+                if let activeDoc = pane.activeDocument, let label = activeDoc.runnerLabel {
+                    Button {
+                        workspace.activePaneID = pane.id
+                        workspace.runActiveFileInTerminal()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 9))
+                            Text("Run")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(theme.primaryText)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(theme.accent.opacity(theme.isDark ? 0.24 : 0.14))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(theme.accent.opacity(0.45), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(label) (⌘B)")
+                }
+
                 if pane.activeDocument?.language == .markdown {
                     Button {
                         workspace.showMarkdownPreview.toggle()
