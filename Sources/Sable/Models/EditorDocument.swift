@@ -94,6 +94,14 @@ public final class EditorDocument: Identifiable {
         runnerLabel != nil
     }
 
+    public var previewKind: DocumentPreviewKind? {
+        DocumentPreviewKind.detect(fileURL: fileURL, language: language, content: content)
+    }
+
+    public var supportsPreview: Bool {
+        previewKind != nil
+    }
+
     public func updateFromEditorText(_ newText: String) {
         if content != newText {
             content = newText

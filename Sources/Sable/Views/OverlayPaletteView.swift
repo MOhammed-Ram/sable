@@ -468,7 +468,7 @@ public struct OverlayPaletteView: View {
             ("cmd.view.wrap", "View: Toggle Word Wrap", "Wrap long lines to editor width", "⌥Z", "text.word.spacing", { workspace.wordWrap.toggle() }),
             ("cmd.view.guides", "View: Toggle Indent Guides", "Show or hide vertical indentation guides", nil, "increase.indent", { workspace.showIndentGuides.toggle() }),
             ("cmd.view.invisibles", "View: Toggle Invisible Whitespace", "Show dots for spaces and arrows for tabs", nil, "eye", { workspace.showInvisibles.toggle() }),
-            ("cmd.view.mdpreview", "View: Toggle Markdown Preview", "Show live rendered preview beside Markdown files", "⇧⌘V", "doc.richtext", { workspace.showMarkdownPreview.toggle() }),
+            ("cmd.view.mdpreview", "View: Toggle Document Preview", "Live preview for Markdown, HTML, SVG, CSV/TSV, JSON, XML, and RTF", "⇧⌘V", "doc.richtext", { workspace.showPreview.toggle() }),
             ("cmd.view.zoomin", "View: Zoom In", "Zoom in (\(workspace.zoomMode.displayName))", "⌘+", "plus.magnifyingglass", { workspace.zoomIn() }),
             ("cmd.view.zoomout", "View: Zoom Out", "Zoom out (\(workspace.zoomMode.displayName))", "⌘-", "minus.magnifyingglass", { workspace.zoomOut() }),
             ("cmd.view.zoomreset", "View: Reset Zoom (100%)", "Reset zoom to default", "⌘0", "1.magnifyingglass", { workspace.resetZoom() }),

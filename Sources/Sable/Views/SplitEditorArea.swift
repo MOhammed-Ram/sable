@@ -43,15 +43,18 @@ private struct EditorPaneView: View {
                 .zIndex(1)
 
             if let doc = pane.activeDocument {
-                let mdZoomScale: CGFloat = workspace.zoomMode == .canvas
+                let previewZoomScale: CGFloat = workspace.zoomMode == .canvas
                     ? workspace.canvasZoom
                     : (workspace.fontSize / 13.5)
 
-                if doc.language == .markdown && workspace.markdownViewMode == .preview {
-                    MarkdownPreviewView(
-                        markdown: doc.content,
+                if let previewKind = doc.previewKind, workspace.previewMode == .preview {
+                    DocumentPreviewView(
+                        kind: previewKind,
+                        content: doc.content,
+                        fileURL: doc.fileURL,
+                        displayName: doc.displayName,
                         theme: theme,
-                        zoomScale: mdZoomScale,
+                        zoomScale: previewZoomScale,
                         onPinchMagnify: { newScale in
                             if workspace.zoomMode == .canvas {
                                 workspace.canvasZoom = newScale
@@ -61,17 +64,20 @@ private struct EditorPaneView: View {
                         }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if doc.language == .markdown && workspace.markdownViewMode == .split {
+                } else if let previewKind = doc.previewKind, workspace.previewMode == .split {
                     HSplitView {
                         EditorPaneContainer(paneID: pane.id, document: doc, workspace: workspace)
                             .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
                             .clipped()
                             .background(theme.editorBackground)
 
-                        MarkdownPreviewView(
-                            markdown: doc.content,
+                        DocumentPreviewView(
+                            kind: previewKind,
+                            content: doc.content,
+                            fileURL: doc.fileURL,
+                            displayName: doc.displayName,
                             theme: theme,
-                            zoomScale: mdZoomScale,
+                            zoomScale: previewZoomScale,
                             onPinchMagnify: { newScale in
                                 if workspace.zoomMode == .canvas {
                                     workspace.canvasZoom = newScale

@@ -10,13 +10,15 @@ public enum SplitLayout: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-public enum MarkdownViewMode: String, CaseIterable, Identifiable, Sendable {
+public enum DocumentViewMode: String, CaseIterable, Identifiable, Sendable {
     case source = "Source"
     case split = "Split"
-    case preview = "Reader"
+    case preview = "Preview"
 
     public var id: String { rawValue }
 }
+
+public typealias MarkdownViewMode = DocumentViewMode
 
 public enum EditorZoomMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case canvas = "canvas"
@@ -142,10 +144,18 @@ public final class WorkspaceState {
         didSet { UserDefaults.standard.set(showMinimap, forKey: "sable.showMinimap") }
     }
     public var showStatusBar: Bool = true
-    public var markdownViewMode: MarkdownViewMode = .source
+    public var previewMode: DocumentViewMode = .source
+    public var showPreview: Bool {
+        get { previewMode != .source }
+        set { previewMode = newValue ? .split : .source }
+    }
+    public var markdownViewMode: DocumentViewMode {
+        get { previewMode }
+        set { previewMode = newValue }
+    }
     public var showMarkdownPreview: Bool {
-        get { markdownViewMode != .source }
-        set { markdownViewMode = newValue ? .split : .source }
+        get { showPreview }
+        set { showPreview = newValue }
     }
     public var wordWrap: Bool = false {
         didSet { UserDefaults.standard.set(wordWrap, forKey: "sable.wordWrap") }

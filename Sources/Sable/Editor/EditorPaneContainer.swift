@@ -449,8 +449,8 @@ public struct EditorPaneContainer: NSViewRepresentable {
             composite.setCanvasMagnification(targetMag)
         }
 
-        let isMarkdownSplit = (document.language == .markdown && workspace.markdownViewMode == .split)
-        let effectiveShowMinimap = workspace.showMinimap && !document.isLargeFile && !workspace.isZenMode && !isMarkdownSplit
+        let isPreviewSplit = (document.supportsPreview && workspace.previewMode == .split)
+        let effectiveShowMinimap = workspace.showMinimap && !document.isLargeFile && !workspace.isZenMode && !isPreviewSplit
         if composite.showMinimap != effectiveShowMinimap {
             composite.showMinimap = effectiveShowMinimap
         }

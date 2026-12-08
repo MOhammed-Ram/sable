@@ -146,9 +146,9 @@ private struct SableAppCommands: Commands {
     var body: some Commands {
         let activeDoc = workspace.activeDocument
         let hasDoc = activeDoc != nil
-        let isEditingCode = hasDoc && !(activeDoc?.language == .markdown && workspace.markdownViewMode == .preview)
+        let previewKind = activeDoc?.previewKind
+        let isEditingCode = hasDoc && !(previewKind != nil && workspace.previewMode == .preview)
         let hasDiskFile = activeDoc?.fileURL != nil
-        let isMarkdownDoc = activeDoc?.language == .markdown
         let hasMultiCursor = (activeDoc?.cursorCount ?? 1) > 1
         let isRTFDoc = activeDoc?.content.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{\\rtf") ?? false
 
@@ -550,15 +550,15 @@ private struct SableAppCommands: Commands {
                 workspace.showInvisibles.toggle()
             }
 
-            if isMarkdownDoc {
-                Menu("Markdown View") {
-                    ForEach(MarkdownViewMode.allCases) { mode in
+            if let previewKind {
+                Menu("\(previewKind.shortName) View") {
+                    ForEach(DocumentViewMode.allCases) { mode in
                         Button {
-                            workspace.markdownViewMode = mode
+                            workspace.previewMode = mode
                         } label: {
                             HStack {
-                                Text(mode.rawValue)
-                                if workspace.markdownViewMode == mode {
+                                Text(mode == .preview && previewKind == .markdown ? "Reader" : mode.rawValue)
+                                if workspace.previewMode == mode {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -567,11 +567,13 @@ private struct SableAppCommands: Commands {
                 }
             }
 
-            Button(workspace.showMarkdownPreview ? "Hide Markdown Preview" : "Show Markdown Preview") {
-                workspace.showMarkdownPreview.toggle()
+            Button(workspace.showPreview
+                   ? "Hide \(previewKind?.shortName ?? "Document") Preview"
+                   : "Show \(previewKind?.shortName ?? "Document") Preview") {
+                workspace.showPreview.toggle()
             }
             .keyboardShortcut("v", modifiers: [.command, .shift])
-            .disabled(!isMarkdownDoc)
+            .disabled(previewKind == nil)
 
             Button(activeDoc?.followTail == true ? "Stop Following Tail" : "Follow Tail (tail -f)") {
                 if let doc = activeDoc {

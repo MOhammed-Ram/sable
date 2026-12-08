@@ -303,4 +303,60 @@ final class V2FeatureTests: XCTestCase {
         XCTAssertEqual(UpdateChecker.expectedSHA256(forFileName: "Sable-v1.1.0-macOS-arm64.zip", in: sums), hash)
         XCTAssertNil(UpdateChecker.expectedSHA256(forFileName: "missing.zip", in: sums))
     }
+
+    func testMultiFormatPreviewDetectionAndParsers() {
+        // Extension & content detection
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/index.html"), language: .html, content: ""), .html)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/logo.svg"), language: .html, content: ""), .svg)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/data.csv"), language: .plainText, content: ""), .csv)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/data.tsv"), language: .plainText, content: ""), .tsv)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/pkg.jsonc"), language: .json, content: ""), .json)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/Info.plist"), language: .html, content: ""), .xml)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/note.rtf"), language: .plainText, content: ""), .rtf)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: nil, language: .plainText, content: "<!DOCTYPE html><html><body>Hi</body></html>"), .html)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: nil, language: .plainText, content: "<svg viewBox=\"0 0 24 24\"></svg>"), .svg)
+        XCTAssertEqual(DocumentPreviewKind.detect(fileURL: nil, language: .plainText, content: "{\\rtf1\\ansi Hello}"), .rtf)
+        XCTAssertNil(DocumentPreviewKind.detect(fileURL: URL(fileURLWithPath: "/tmp/main.swift"), language: .swift, content: "let x = 1"))
+
+        // RFC-4180 CSV parser (quoted commas & escaped quotes)
+        let csv = "Name,Role,Note\r\n\"Ada, Lovelace\",Engineer,\"Writes \"\"fast\"\" code\"\r\nBob,Designer,Clean UI\n"
+        let table = DelimitedTableParser.parse(csv, delimiter: ",")
+        XCTAssertEqual(table.columnCount, 3)
+        XCTAssertEqual(table.rows.count, 3)
+        XCTAssertEqual(table.rows[1], ["Ada, Lovelace", "Engineer", "Writes \"fast\" code"])
+
+        // JSONC comment stripping + tree parsing (bool vs number vs null)
+        let jsonc = """
+        {
+          // comment
+          "active": true,
+          "count": 42,
+          "empty": null,
+          "items": ["a", "b"]
+        }
+        """
+        let jsonTree = StructuredTreeParser.parseJSON(jsonc)
+        XCTAssertNil(jsonTree.errorMessage)
+        XCTAssertEqual(jsonTree.roots.count, 1)
+        let children = jsonTree.roots[0].children
+        XCTAssertEqual(children.first(where: { $0.key == "active" })?.kind, .boolean)
+        XCTAssertEqual(children.first(where: { $0.key == "count" })?.kind, .number)
+        XCTAssertEqual(children.first(where: { $0.key == "empty" })?.kind, .null)
+        XCTAssertEqual(children.first(where: { $0.key == "items" })?.children.count, 2)
+
+        // XML tree parsing + attributes
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <project version="2"><name lang="en">Sable</name><target>macOS</target></project>
+        """
+        let xmlTree = StructuredTreeParser.parseXML(xml)
+        XCTAssertNil(xmlTree.errorMessage)
+        XCTAssertEqual(xmlTree.roots.first?.key, "<project>")
+        XCTAssertEqual(xmlTree.roots.first?.attributes.first?.name, "version")
+        XCTAssertEqual(xmlTree.roots.first?.children.count, 2)
+        XCTAssertEqual(xmlTree.roots.first?.children.first?.summary, "Sable")
+
+        // SVG dimension extraction
+        XCTAssertEqual(StructuredTreeParser.extractSVGDimensions(from: "<svg viewBox=\"0 0 512 256\"></svg>"), "512 × 256")
+    }
 }

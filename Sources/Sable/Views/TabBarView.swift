@@ -131,11 +131,11 @@ public struct TabBarView: View {
                     .help("\(label) (⌘B)")
                 }
 
-                if pane.activeDocument?.language == .markdown {
+                if let previewKind = pane.activeDocument?.previewKind {
                     HStack(spacing: 1) {
-                        mdModeButton(.source, icon: "doc.text", help: "Markdown Source", theme: theme)
-                        mdModeButton(.split, icon: "rectangle.split.2x1", help: "Split Preview (⇧⌘V)", theme: theme)
-                        mdModeButton(.preview, icon: "doc.richtext", help: "Formatted Reader Mode", theme: theme)
+                        viewModeButton(.source, icon: "doc.text", help: "\(previewKind.shortName) Source", theme: theme)
+                        viewModeButton(.split, icon: "rectangle.split.2x1", help: "Split \(previewKind.shortName) Preview (⇧⌘V)", theme: theme)
+                        viewModeButton(.preview, icon: previewKind.sfSymbolName, help: previewKind.previewModeTitle, theme: theme)
                     }
                     .padding(2)
                     .background(theme.tabInactiveBackground)
@@ -204,10 +204,10 @@ public struct TabBarView: View {
         }
     }
 
-    private func mdModeButton(_ mode: MarkdownViewMode, icon: String, help: String, theme: EditorTheme) -> some View {
-        let isSelected = workspace.markdownViewMode == mode
+    private func viewModeButton(_ mode: DocumentViewMode, icon: String, help: String, theme: EditorTheme) -> some View {
+        let isSelected = workspace.previewMode == mode
         return Button {
-            workspace.markdownViewMode = mode
+            workspace.previewMode = mode
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 10.5, weight: .medium))
