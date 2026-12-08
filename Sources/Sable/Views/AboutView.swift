@@ -53,11 +53,27 @@ public struct AboutView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            // Links
+            // Links & Update Check
             HStack(spacing: 10) {
                 linkButton("Website", icon: "globe", url: "https://mohammed-ram.github.io/sable/")
                 linkButton("GitHub", icon: "chevron.left.forwardslash.chevron.right", url: "https://github.com/MOhammed-Ram/sable")
-                linkButton("Releases", icon: "arrow.down.circle", url: "https://github.com/MOhammed-Ram/sable/releases/latest")
+                Button {
+                    Task { await UpdateChecker.shared.checkForUpdates(userInitiated: true) }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 11))
+                        Text("Check Updates")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(theme.primaryText)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(theme.accent.opacity(theme.isDark ? 0.24 : 0.14))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(theme.accent.opacity(0.45), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
             }
 
             Divider().overlay(theme.border)

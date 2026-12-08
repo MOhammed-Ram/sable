@@ -4,32 +4,54 @@ import SwiftUI
 public struct MarkdownPreviewView: View {
     public let markdown: String
     public let theme: EditorTheme
+    public var zoomScale: CGFloat = 1.0
+    public var onPinchMagnify: ((CGFloat) -> Void)? = nil
+
+    @State private var pinchStartScale: CGFloat? = nil
+
+    private var scale: CGFloat {
+        max(0.5, min(3.0, zoomScale))
+    }
 
     public var body: some View {
         let blocks = MarkdownParser.parse(markdown)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14 * scale) {
                 ForEach(blocks) { block in
                     renderBlock(block)
                 }
             }
             .textSelection(.enabled)
-            .frame(maxWidth: 820, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
+            .frame(maxWidth: 820 * max(1.0, scale), alignment: .leading)
+            .padding(.horizontal, 28 * scale)
+            .padding(.vertical, 24 * scale)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(theme.editorBackground)
+        .gesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    if pinchStartScale == nil {
+                        pinchStartScale = scale
+                    }
+                    let base = pinchStartScale ?? 1.0
+                    let target = max(0.5, min(3.0, base * value.magnification))
+                    onPinchMagnify?(target)
+                }
+                .onEnded { _ in
+                    pinchStartScale = nil
+                }
+        )
     }
 
     @ViewBuilder
     private func renderBlock(_ block: MarkdownBlock) -> some View {
         switch block {
         case .heading(_, let level, let text):
-            VStack(alignment: .leading, spacing: 6) {
-                richInlineText(text)
-                    .font(.system(size: headingSize(for: level), weight: .semibold))
+            VStack(alignment: .leading, spacing: 6 * scale) {
+                richInlineText(text, baseSize: headingSize(for: level))
+                    .font(.system(size: headingSize(for: level) * scale, weight: .semibold))
                     .foregroundStyle(theme.primaryText)
                 if level <= 2 {
                     Rectangle()
@@ -37,63 +59,63 @@ public struct MarkdownPreviewView: View {
                         .frame(height: 1)
                 }
             }
-            .padding(.top, level == 1 ? 4 : 10)
+            .padding(.top, (level == 1 ? 4 : 10) * scale)
 
         case .paragraph(_, let text):
-            richInlineText(text)
-                .font(.system(size: 13.5))
-                .lineSpacing(5)
+            richInlineText(text, baseSize: 13.5)
+                .font(.system(size: 13.5 * scale))
+                .lineSpacing(5 * scale)
                 .foregroundStyle(theme.primaryText.opacity(0.92))
 
         case .codeBlock(_, let lang, let code):
-            MarkdownCodeBlockCard(language: lang, code: code, theme: theme)
+            MarkdownCodeBlockCard(language: lang, code: code, theme: theme, scale: scale)
 
         case .quote(_, let text):
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 12 * scale) {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(theme.accent)
-                    .frame(width: 3)
-                richInlineText(text)
-                    .font(.system(size: 13.5))
-                    .lineSpacing(4)
+                    .frame(width: max(2.5, 3 * scale))
+                richInlineText(text, baseSize: 13.5)
+                    .font(.system(size: 13.5 * scale))
+                    .lineSpacing(4 * scale)
                     .foregroundStyle(theme.secondaryText)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12 * scale)
+            .padding(.vertical, 8 * scale)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.panelBackground.opacity(0.6))
             .clipShape(RoundedRectangle(cornerRadius: 6))
 
         case .list(_, let items):
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(items) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8 * scale) {
                         if let checked = item.isChecked {
                             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                .font(.system(size: 12.5))
+                                .font(.system(size: 12.5 * scale))
                                 .foregroundStyle(checked ? theme.accent : theme.secondaryText)
-                                .frame(width: 18, alignment: .trailing)
+                                .frame(width: 18 * scale, alignment: .trailing)
                         } else if item.isOrdered {
                             Text(item.marker)
-                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 13 * scale, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(theme.accent)
-                                .frame(minWidth: 22, alignment: .trailing)
+                                .frame(minWidth: 22 * scale, alignment: .trailing)
                         } else {
                             Circle()
                                 .fill(theme.accent.opacity(0.85))
-                                .frame(width: 5, height: 5)
-                                .padding(.leading, 8)
-                                .padding(.trailing, 4)
-                                .offset(y: -2)
+                                .frame(width: 5 * scale, height: 5 * scale)
+                                .padding(.leading, 8 * scale)
+                                .padding(.trailing, 4 * scale)
+                                .offset(y: -2 * scale)
                         }
 
-                        richInlineText(item.text)
-                            .font(.system(size: 13.5))
-                            .lineSpacing(4)
+                        richInlineText(item.text, baseSize: 13.5)
+                            .font(.system(size: 13.5 * scale))
+                            .lineSpacing(4 * scale)
                             .foregroundStyle(theme.primaryText.opacity(0.92))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.leading, CGFloat(item.indentLevel) * 18)
+                    .padding(.leading, CGFloat(item.indentLevel) * 18 * scale)
                 }
             }
 
@@ -103,14 +125,15 @@ public struct MarkdownPreviewView: View {
                 alignments: alignments,
                 rows: rows,
                 theme: theme,
-                inlineRenderer: { richInlineText($0) }
+                scale: scale,
+                inlineRenderer: { richInlineText($0, baseSize: 12.5) }
             )
 
         case .divider:
             Rectangle()
                 .fill(theme.border)
                 .frame(height: 1)
-                .padding(.vertical, 6)
+                .padding(.vertical, 6 * scale)
         }
     }
 
@@ -124,25 +147,22 @@ public struct MarkdownPreviewView: View {
         }
     }
 
-    /// Renders inline Markdown (**bold**, *italic*, ~~strike~~, `code`, [links]) with crisp
-    /// contrast-styled inline code spans so filenames & symbols stand out clearly.
-    private func richInlineText(_ raw: String) -> Text {
-        // Split on inline backtick code spans first so we can style code with color + monospaced font
+    private func richInlineText(_ raw: String, baseSize: CGFloat) -> Text {
         let segments = splitInlineCodeSegments(raw)
         var result = Text("")
         let codeColor = Color(hex: theme.syntax.string)
+        let codeFontSize = max(9, (baseSize - 1.0) * scale)
 
         for seg in segments {
             if seg.isCode {
                 result = result + Text(" \(seg.text) ")
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .font(.system(size: codeFontSize, design: .monospaced))
                     .foregroundColor(codeColor)
             } else {
                 if var attr = try? AttributedString(
                     markdown: seg.text,
                     options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
                 ) {
-                    // Tint links with theme accent
                     for run in attr.runs where run.link != nil {
                         attr[run.range].foregroundColor = theme.accent
                     }
@@ -185,21 +205,21 @@ private struct MarkdownTableCard: View {
     let alignments: [MarkdownColumnAlignment]
     let rows: [[String]]
     let theme: EditorTheme
+    let scale: CGFloat
     let inlineRenderer: (String) -> Text
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: true) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                // Header row
                 GridRow {
                     ForEach(Array(headers.enumerated()), id: \.offset) { colIdx, header in
                         inlineRenderer(header)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 12.5 * scale, weight: .semibold))
                             .foregroundStyle(theme.primaryText)
                             .multilineTextAlignment(textAlignment(for: colIdx))
-                            .frame(minWidth: 90, maxWidth: 360, alignment: frameAlignment(for: colIdx))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .frame(minWidth: 90 * scale, maxWidth: 360 * scale, alignment: frameAlignment(for: colIdx))
+                            .padding(.horizontal, 12 * scale)
+                            .padding(.vertical, 8 * scale)
                             .overlay(alignment: .trailing) {
                                 if colIdx < headers.count - 1 {
                                     Rectangle().fill(theme.border).frame(width: 1)
@@ -211,18 +231,17 @@ private struct MarkdownTableCard: View {
 
                 Rectangle().fill(theme.border).frame(height: 1)
 
-                // Body rows
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { colIdx, cell in
                             inlineRenderer(cell)
-                                .font(.system(size: 12.5))
-                                .lineSpacing(3)
+                                .font(.system(size: 12.5 * scale))
+                                .lineSpacing(3 * scale)
                                 .foregroundStyle(theme.primaryText.opacity(0.9))
                                 .multilineTextAlignment(textAlignment(for: colIdx))
-                                .frame(minWidth: 90, maxWidth: 360, alignment: frameAlignment(for: colIdx))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
+                                .frame(minWidth: 90 * scale, maxWidth: 360 * scale, alignment: frameAlignment(for: colIdx))
+                                .padding(.horizontal, 12 * scale)
+                                .padding(.vertical, 7 * scale)
                                 .overlay(alignment: .trailing) {
                                     if colIdx < row.count - 1 {
                                         Rectangle().fill(theme.border.opacity(0.65)).frame(width: 1)
@@ -265,13 +284,14 @@ private struct MarkdownCodeBlockCard: View {
     let language: String
     let code: String
     let theme: EditorTheme
+    let scale: CGFloat
     @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "code" : language)
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .font(.system(size: 10.5 * scale, weight: .medium, design: .monospaced))
                     .foregroundStyle(theme.secondaryText)
                 Spacer()
                 Button {
@@ -285,25 +305,25 @@ private struct MarkdownCodeBlockCard: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 10))
+                            .font(.system(size: 10 * scale))
                         Text(copied ? "Copied" : "Copy")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 10.5 * scale, weight: .medium))
                     }
                     .foregroundStyle(copied ? theme.accent : theme.secondaryText)
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12 * scale)
+            .padding(.vertical, 6 * scale)
             .background(theme.tabBarBackground)
 
             Rectangle().fill(theme.border).frame(height: 1)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 highlightedCodeText()
-                    .font(.system(size: 12.5, design: .monospaced))
-                    .lineSpacing(3)
-                    .padding(12)
+                    .font(.system(size: 12.5 * scale, design: .monospaced))
+                    .lineSpacing(3 * scale)
+                    .padding(12 * scale)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

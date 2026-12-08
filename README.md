@@ -17,7 +17,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/MOhammed-Ram/sable/releases/latest"><strong>Download v1.0.0 (.dmg)</strong></a>
+    <a href="https://github.com/MOhammed-Ram/sable/releases/latest"><strong>Download v1.1.0 (.dmg)</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="https://mohammed-ram.github.io/sable/"><strong>Website</strong></a>
     &nbsp;&middot;&nbsp;
@@ -97,7 +97,7 @@ Most modern editors ship an entire web browser just to edit text. **Sable** is w
 
 ### Ready-to-Use macOS App (Apple Silicon `arm64`, macOS 14+)
 
-1. Download **`Sable-v1.0.0-macOS-arm64.dmg`** (or `.zip`) from the [**Latest Release**](https://github.com/MOhammed-Ram/sable/releases/latest).
+1. Download **`Sable-v1.1.0-macOS-arm64.dmg`** (or `.zip`) from the [**Latest Release**](https://github.com/MOhammed-Ram/sable/releases/latest).
 2. Drag **`Sable.app`** into **`/Applications`**.
 3. On first launch on a new Mac *(since this personal release is not Apple-notarized)*, clear quarantine once:
    ```bash

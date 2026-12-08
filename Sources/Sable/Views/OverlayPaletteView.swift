@@ -443,6 +443,9 @@ public struct OverlayPaletteView: View {
             ("cmd.tool.timestamp", "Insert: ISO Timestamp", "Insert current UTC ISO-8601 timestamp", nil, "clock", { workspace.performEditorAction(.insertTimestamp) }),
             ("cmd.tool.snippets", "Snippets: Edit Custom snippets.json", "Customize tab-completion snippets", nil, "text.badge.plus", { workspace.openSnippetsFile() }),
             ("cmd.file.reload", "File: Reload from Disk", "Discard changes and reload active file from disk", nil, "arrow.clockwise", { workspace.reloadActiveDocumentFromDisk() }),
+            ("cmd.app.updates", "Sable: Check for Updates…", "Check GitHub Releases for a newer version", nil, "arrow.down.circle", {
+                Task { await UpdateChecker.shared.checkForUpdates(userInitiated: true) }
+            }),
 
             ("cmd.bm.toggle", "Bookmark: Toggle on Current Line", "Add or remove bookmark dot in gutter", "⌘F2", "bookmark", { workspace.toggleBookmarkAtCurrentLine() }),
             ("cmd.bm.next", "Bookmark: Next Bookmark", "Jump to next bookmarked line", "F2", "bookmark.fill", { workspace.jumpToNextBookmark() }),

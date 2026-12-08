@@ -283,4 +283,24 @@ final class V2FeatureTests: XCTestCase {
         ws.resetZoom()
         XCTAssertEqual(ws.fontSize, 13.5)
     }
+
+    @MainActor
+    func testUpdateCheckerSemVerAndSHA256() {
+        XCTAssertTrue(UpdateChecker.isVersion("v1.1.0", newerThan: "1.0.0"))
+        XCTAssertTrue(UpdateChecker.isVersion("1.10.0", newerThan: "1.2.0"))
+        XCTAssertTrue(UpdateChecker.isVersion("2.0.0", newerThan: "1.9.9"))
+        XCTAssertFalse(UpdateChecker.isVersion("1.1.0", newerThan: "1.1.0"))
+        XCTAssertFalse(UpdateChecker.isVersion("1.0.9", newerThan: "1.1.0"))
+
+        let sample = Data("sable-release".utf8)
+        let hash = UpdateChecker.sha256Hex(of: sample)
+        XCTAssertEqual(hash.count, 64)
+
+        let sums = """
+        \(hash)  Sable-v1.1.0-macOS-arm64.zip
+        0000000000000000000000000000000000000000000000000000000000000000  other.dmg
+        """
+        XCTAssertEqual(UpdateChecker.expectedSHA256(forFileName: "Sable-v1.1.0-macOS-arm64.zip", in: sums), hash)
+        XCTAssertNil(UpdateChecker.expectedSHA256(forFileName: "missing.zip", in: sums))
+    }
 }

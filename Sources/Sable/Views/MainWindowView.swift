@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 public struct MainWindowView: View {
     @Bindable public var workspace: WorkspaceState
+    @Bindable private var updater = UpdateChecker.shared
     @State private var dragStartSidebarWidth: CGFloat? = nil
     @State private var newBranchName: String = ""
 
@@ -22,6 +23,10 @@ public struct MainWindowView: View {
                     }
 
                     VStack(spacing: 0) {
+                        if updater.shouldShowBanner, let update = updater.availableUpdate {
+                            updateAvailableBanner(update: update, theme: theme)
+                        }
+
                         if let doc = workspace.activeDocument, doc.hasExternalChange {
                             externalChangeBanner(for: doc, theme: theme)
                         }
@@ -108,7 +113,41 @@ public struct MainWindowView: View {
         .sheet(isPresented: $workspace.showNewBranchSheet) {
             newBranchSheet(theme: theme)
         }
+        .sheet(isPresented: $updater.showUpdateSheet) {
+            UpdateSheetView(updater: updater, theme: theme)
+        }
         .navigationTitle(windowTitle)
+    }
+
+    private func updateAvailableBanner(update: ReleaseUpdateInfo, theme: EditorTheme) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(theme.accent)
+            Text("Sable \(update.tagName) is available (you have v\(updater.currentVersion)).")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(theme.primaryText)
+                .lineLimit(1)
+            Spacer()
+            Button("View & Update") {
+                updater.showUpdateSheet = true
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(theme.accent)
+            .controlSize(.small)
+
+            Button("Later") {
+                updater.dismissedBannerVersion = update.version
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(theme.panelBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(theme.border).frame(height: 1)
+        }
     }
 
     private func newBranchSheet(theme: EditorTheme) -> some View {

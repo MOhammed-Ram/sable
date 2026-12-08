@@ -12,7 +12,14 @@ CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
 
-echo "Building $APP_NAME ($CONFIG)..."
+# Read marketing version from VERSION file and auto-increment build number from git commit count
+APP_VERSION="1.0.0"
+if [[ -f "$ROOT_DIR/VERSION" ]]; then
+    APP_VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
+fi
+BUILD_NUMBER="$(git -C "$ROOT_DIR" rev-list --count HEAD 2>/dev/null || echo 1)"
+
+echo "Building $APP_NAME v$APP_VERSION (build $BUILD_NUMBER, $CONFIG)..."
 swift build --disable-sandbox -c "$CONFIG"
 
 BIN_PATH="$(swift build --disable-sandbox -c "$CONFIG" --show-bin-path)/$APP_NAME"
@@ -143,9 +150,9 @@ cat > "$CONTENTS/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>$APP_VERSION</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>

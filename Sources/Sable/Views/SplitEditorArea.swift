@@ -43,9 +43,24 @@ private struct EditorPaneView: View {
                 .zIndex(1)
 
             if let doc = pane.activeDocument {
+                let mdZoomScale: CGFloat = workspace.zoomMode == .canvas
+                    ? workspace.canvasZoom
+                    : (workspace.fontSize / 13.5)
+
                 if doc.language == .markdown && workspace.markdownViewMode == .preview {
-                    MarkdownPreviewView(markdown: doc.content, theme: theme)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    MarkdownPreviewView(
+                        markdown: doc.content,
+                        theme: theme,
+                        zoomScale: mdZoomScale,
+                        onPinchMagnify: { newScale in
+                            if workspace.zoomMode == .canvas {
+                                workspace.canvasZoom = newScale
+                            } else {
+                                workspace.fontSize = max(10, min(32, 13.5 * newScale))
+                            }
+                        }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if doc.language == .markdown && workspace.markdownViewMode == .split {
                     HSplitView {
                         EditorPaneContainer(paneID: pane.id, document: doc, workspace: workspace)
@@ -53,8 +68,19 @@ private struct EditorPaneView: View {
                             .clipped()
                             .background(theme.editorBackground)
 
-                        MarkdownPreviewView(markdown: doc.content, theme: theme)
-                            .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+                        MarkdownPreviewView(
+                            markdown: doc.content,
+                            theme: theme,
+                            zoomScale: mdZoomScale,
+                            onPinchMagnify: { newScale in
+                                if workspace.zoomMode == .canvas {
+                                    workspace.canvasZoom = newScale
+                                } else {
+                                    workspace.fontSize = max(10, min(32, 13.5 * newScale))
+                                }
+                            }
+                        )
+                        .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
                     EditorPaneContainer(paneID: pane.id, document: doc, workspace: workspace)

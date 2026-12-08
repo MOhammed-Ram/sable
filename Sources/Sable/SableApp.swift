@@ -30,6 +30,8 @@ final class SableAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        UpdateChecker.shared.checkAutomaticallyIfDue()
+
         let args = Array(CommandLine.arguments.dropFirst())
         var idx = 0
         while idx < args.count {
@@ -142,10 +144,13 @@ private struct SableAppCommands: Commands {
     }
 
     var body: some Commands {
-        // Custom About Sable menu item
+        // Custom About Sable & Check for Updates menu items
         CommandGroup(replacing: .appInfo) {
             Button("About Sable") {
                 openWindow(id: "about-sable")
+            }
+            Button("Check for Updates…") {
+                Task { await UpdateChecker.shared.checkForUpdates(userInitiated: true) }
             }
         }
 

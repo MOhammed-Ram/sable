@@ -91,7 +91,8 @@ public struct SettingsView: View {
     }
 
     private var editorTab: some View {
-        Form {
+        @Bindable var updater = UpdateChecker.shared
+        return Form {
             Picker("Default Tab Width", selection: $workspace.defaultTabWidth) {
                 Text("2 spaces").tag(2)
                 Text("4 spaces").tag(4)
@@ -103,6 +104,15 @@ public struct SettingsView: View {
             Toggle("Autocomplete & Snippets Popup", isOn: $workspace.enableAutocomplete)
             Toggle("Auto-Save Files When Switching Apps", isOn: $workspace.autoSaveOnFocusLoss)
             Toggle("Ask Before Closing Unsaved Files", isOn: $workspace.confirmBeforeClosingDirtyTab)
+            Toggle("Automatically Check for Updates", isOn: $updater.autoCheckEnabled)
+
+            HStack {
+                Text("Software Updates")
+                Spacer()
+                Button("Check for Updates…") {
+                    Task { await updater.checkForUpdates(userInitiated: true) }
+                }
+            }
 
             HStack {
                 Text("Custom Snippets")
