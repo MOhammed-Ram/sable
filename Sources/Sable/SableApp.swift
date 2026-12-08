@@ -369,32 +369,49 @@ private struct SableAppCommands: Commands {
 
             let f2Key = KeyEquivalent(Character(UnicodeScalar(NSF2FunctionKey)!))
 
+            let hasBookmarks = !(workspace.activeDocument?.bookmarkedLines.isEmpty ?? true)
+
             Button("Toggle Bookmark") {
                 workspace.toggleBookmarkAtCurrentLine()
             }
             .keyboardShortcut(f2Key, modifiers: .command)
+            .disabled(workspace.activeDocument == nil)
 
             Button("Next Bookmark") {
                 workspace.jumpToNextBookmark()
             }
             .keyboardShortcut(f2Key, modifiers: [])
+            .disabled(!hasBookmarks)
 
             Button("Previous Bookmark") {
                 workspace.jumpToPreviousBookmark()
             }
             .keyboardShortcut(f2Key, modifiers: .shift)
+            .disabled(!hasBookmarks)
 
             Button("Clear Bookmarks") {
                 workspace.clearBookmarks()
             }
+            .disabled(!hasBookmarks)
 
-            Divider()
+            if workspace.activePane.tabs.count > 1 {
+                Divider()
 
-            ForEach(1...9, id: \.self) { tabIdx in
-                Button("Switch to Tab \(tabIdx)") {
-                    workspace.selectTab(atOneBasedIndex: tabIdx)
+                Section("Switch Tab") {
+                    ForEach(Array(workspace.activePane.tabs.prefix(9).enumerated()), id: \.element.id) { idx, doc in
+                        Button {
+                            workspace.selectTab(atOneBasedIndex: idx + 1)
+                        } label: {
+                            HStack {
+                                Text(doc.displayName)
+                                if workspace.activePane.activeDocument?.id == doc.id {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        .keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")), modifiers: .command)
+                    }
                 }
-                .keyboardShortcut(KeyEquivalent(Character("\(tabIdx)")), modifiers: .command)
             }
         }
 
@@ -459,8 +476,8 @@ private struct SableAppCommands: Commands {
             }
         }
 
-        // View menu
-        CommandMenu("View") {
+        // Merge into macOS's native View menu (avoids duplicate View menu in menu bar)
+        CommandGroup(after: .sidebar) {
             Button(workspace.isZenMode ? "Exit Zen Mode" : "Enter Zen Mode") {
                 workspace.toggleZenMode()
             }
