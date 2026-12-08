@@ -1247,6 +1247,12 @@ public final class WorkspaceState {
         if recentFiles.count > 15 { recentFiles = Array(recentFiles.prefix(15)) }
     }
 
+    public func clearRecentItems() {
+        recentFolders.removeAll()
+        recentFiles.removeAll()
+        scheduleSessionSave()
+    }
+
     // MARK: - Split Layout Management
 
     public func setSplitLayout(_ layout: SplitLayout) {

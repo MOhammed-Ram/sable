@@ -144,6 +144,14 @@ private struct SableAppCommands: Commands {
     }
 
     var body: some Commands {
+        let activeDoc = workspace.activeDocument
+        let hasDoc = activeDoc != nil
+        let isEditingCode = hasDoc && !(activeDoc?.language == .markdown && workspace.markdownViewMode == .preview)
+        let hasDiskFile = activeDoc?.fileURL != nil
+        let isMarkdownDoc = activeDoc?.language == .markdown
+        let hasMultiCursor = (activeDoc?.cursorCount ?? 1) > 1
+        let isRTFDoc = activeDoc?.content.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{\\rtf") ?? false
+
         // Custom About Sable & Check for Updates menu items
         CommandGroup(replacing: .appInfo) {
             Button("About Sable") {
@@ -164,7 +172,7 @@ private struct SableAppCommands: Commands {
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
 
-            Button("Open Folder or File...") { workspace.openFolderPanel() }
+            Button("Open Folder or File…") { workspace.openFolderPanel() }
                 .keyboardShortcut("o", modifiers: .command)
 
             Menu("Open Recent") {
@@ -189,6 +197,10 @@ private struct SableAppCommands: Commands {
                             }
                         }
                     }
+                    Divider()
+                    Button("Clear Menu") {
+                        workspace.clearRecentItems()
+                    }
                 }
             }
 
@@ -196,16 +208,20 @@ private struct SableAppCommands: Commands {
 
             Button("Save") { workspace.saveActiveDocument() }
                 .keyboardShortcut("s", modifiers: .command)
+                .disabled(!hasDoc)
 
-            Button("Save As...") { workspace.saveActiveDocumentAs() }
+            Button("Save As…") { workspace.saveActiveDocumentAs() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(!hasDoc)
 
             Button("Reload from Disk") { workspace.reloadActiveDocumentFromDisk() }
+                .disabled(!hasDiskFile)
 
             Divider()
 
             Button("Close Tab") { workspace.closeActiveTab() }
                 .keyboardShortcut("w", modifiers: .command)
+                .disabled(!hasDoc)
         }
 
         // Selection, Multi-Cursor, Folding & Text Tools menu
@@ -214,16 +230,19 @@ private struct SableAppCommands: Commands {
                 workspace.performEditorAction(.selectNextOccurrence)
             }
             .keyboardShortcut("d", modifiers: .command)
+            .disabled(!isEditingCode)
 
             Button("Select All Occurrences") {
                 workspace.performEditorAction(.selectAllOccurrences)
             }
             .keyboardShortcut("g", modifiers: [.command, .control])
+            .disabled(!isEditingCode)
 
             Button("Split Selection into Lines") {
                 workspace.performEditorAction(.splitSelectionIntoLines)
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
+            .disabled(!isEditingCode)
 
             Divider()
 
@@ -231,15 +250,18 @@ private struct SableAppCommands: Commands {
                 workspace.performEditorAction(.addCursorAbove)
             }
             .keyboardShortcut(.upArrow, modifiers: [.control, .shift])
+            .disabled(!isEditingCode)
 
             Button("Add Cursor Below") {
                 workspace.performEditorAction(.addCursorBelow)
             }
             .keyboardShortcut(.downArrow, modifiers: [.control, .shift])
+            .disabled(!isEditingCode)
 
             Button("Single Cursor") {
                 workspace.performEditorAction(.collapseCursors)
             }
+            .disabled(!isEditingCode || !hasMultiCursor)
 
             Divider()
 
@@ -247,26 +269,31 @@ private struct SableAppCommands: Commands {
                 workspace.performEditorAction(.duplicateLine)
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(!isEditingCode)
 
             Button("Toggle Line Comment") {
                 workspace.performEditorAction(.toggleComment)
             }
             .keyboardShortcut("/", modifiers: .command)
+            .disabled(!isEditingCode)
 
             Button("Join Lines") {
                 workspace.performEditorAction(.joinLines)
             }
             .keyboardShortcut("j", modifiers: .command)
+            .disabled(!isEditingCode)
 
             Button("Move Line Up") {
                 workspace.performEditorAction(.moveLineUp)
             }
             .keyboardShortcut(.upArrow, modifiers: [.command, .control])
+            .disabled(!isEditingCode)
 
             Button("Move Line Down") {
                 workspace.performEditorAction(.moveLineDown)
             }
             .keyboardShortcut(.downArrow, modifiers: [.command, .control])
+            .disabled(!isEditingCode)
 
             Divider()
 
@@ -278,6 +305,7 @@ private struct SableAppCommands: Commands {
                 Button("Unfold All") { workspace.performEditorAction(.unfoldAll) }
                     .keyboardShortcut("0", modifiers: [.command, .option])
             }
+            .disabled(!isEditingCode)
 
             Menu("Text Tools") {
                 Button("Format JSON (Pretty)") { workspace.performEditorAction(.formatJSON) }
@@ -287,7 +315,9 @@ private struct SableAppCommands: Commands {
                 Button("Sort Lines (Z → A)") { workspace.performEditorAction(.sortLinesDesc) }
                 Button("Remove Duplicate Lines") { workspace.performEditorAction(.removeDuplicateLines) }
                 Button("Trim Trailing Whitespace") { workspace.performEditorAction(.trimTrailingWhitespace) }
-                Button("Convert RTF to Plain Text") { workspace.performEditorAction(.stripRTF) }
+                if isRTFDoc {
+                    Button("Convert RTF to Plain Text") { workspace.performEditorAction(.stripRTF) }
+                }
                 Divider()
                 Button("Base64 Encode") { workspace.performEditorAction(.base64Encode) }
                 Button("Base64 Decode") { workspace.performEditorAction(.base64Decode) }
@@ -305,6 +335,7 @@ private struct SableAppCommands: Commands {
                     }
                 }
             }
+            .disabled(!isEditingCode)
 
             Button("Edit Custom Snippets…") {
                 workspace.openSnippetsFile()
@@ -313,29 +344,33 @@ private struct SableAppCommands: Commands {
 
         // Find menu
         CommandMenu("Find") {
-            Button("Find...") {
+            Button("Find…") {
                 workspace.openFindPanel(withReplace: false)
             }
             .keyboardShortcut("f", modifiers: .command)
+            .disabled(!hasDoc)
 
-            Button("Find and Replace...") {
+            Button("Find and Replace…") {
                 workspace.openFindPanel(withReplace: true)
             }
             .keyboardShortcut("f", modifiers: [.command, .option])
+            .disabled(!isEditingCode)
 
             Button("Find Next") {
                 workspace.findNext()
             }
             .keyboardShortcut("g", modifiers: .command)
+            .disabled(workspace.findMatches.isEmpty)
 
             Button("Find Previous") {
                 workspace.findPrevious()
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
+            .disabled(workspace.findMatches.isEmpty)
 
             Divider()
 
-            Button("Find in Files...") {
+            Button("Find in Files…") {
                 workspace.openProjectSearch()
             }
             .keyboardShortcut("f", modifiers: [.command, .shift])
@@ -343,39 +378,40 @@ private struct SableAppCommands: Commands {
 
         // Goto & Bookmarks menu
         CommandMenu("Goto") {
-            Button("Goto Anything...") {
+            Button("Goto Anything…") {
                 workspace.openGotoAnything(prefix: "")
             }
             .keyboardShortcut("p", modifiers: .command)
 
-            Button("Command Palette...") {
+            Button("Command Palette…") {
                 workspace.openCommandPalette()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
 
             Divider()
 
-            Button("Goto Symbol...") {
+            Button("Goto Symbol…") {
                 workspace.openGotoAnything(prefix: "@")
             }
             .keyboardShortcut("r", modifiers: .command)
+            .disabled(!hasDoc)
 
-            Button("Goto Line...") {
+            Button("Goto Line…") {
                 workspace.openGotoAnything(prefix: ":")
             }
             .keyboardShortcut("g", modifiers: .control)
+            .disabled(!hasDoc)
 
             Divider()
 
             let f2Key = KeyEquivalent(Character(UnicodeScalar(NSF2FunctionKey)!))
-
-            let hasBookmarks = !(workspace.activeDocument?.bookmarkedLines.isEmpty ?? true)
+            let hasBookmarks = !(activeDoc?.bookmarkedLines.isEmpty ?? true)
 
             Button("Toggle Bookmark") {
                 workspace.toggleBookmarkAtCurrentLine()
             }
             .keyboardShortcut(f2Key, modifiers: .command)
-            .disabled(workspace.activeDocument == nil)
+            .disabled(!isEditingCode)
 
             Button("Next Bookmark") {
                 workspace.jumpToNextBookmark()
@@ -444,6 +480,10 @@ private struct SableAppCommands: Commands {
                 Button("Pull (Fast-Forward)") {
                     workspace.pullGitBranch()
                 }
+                Button("Refresh Git Status") {
+                    workspace.refreshGitWorkspace()
+                    workspace.refreshGitForActiveDocument()
+                }
             } else {
                 Text("Open a Git repository folder to manage branches")
             }
@@ -462,18 +502,21 @@ private struct SableAppCommands: Commands {
 
             Divider()
 
-            Button("Run Active File / Script") {
+            Button(activeDoc?.runnerLabel ?? "Run Active File / Script") {
                 workspace.runActiveFileInTerminal()
             }
             .keyboardShortcut("b", modifiers: .command)
+            .disabled(!(activeDoc?.canRunInTerminal ?? false))
 
             Button("Clear Terminal") {
                 workspace.activeTerminalSession?.clear()
             }
+            .disabled(workspace.activeTerminalSession == nil)
 
             Button("Restart Shell") {
                 workspace.activeTerminalSession?.restart()
             }
+            .disabled(workspace.activeTerminalSession == nil)
         }
 
         // Merge into macOS's native View menu (avoids duplicate View menu in menu bar)
@@ -507,36 +550,70 @@ private struct SableAppCommands: Commands {
                 workspace.showInvisibles.toggle()
             }
 
+            if isMarkdownDoc {
+                Menu("Markdown View") {
+                    ForEach(MarkdownViewMode.allCases) { mode in
+                        Button {
+                            workspace.markdownViewMode = mode
+                        } label: {
+                            HStack {
+                                Text(mode.rawValue)
+                                if workspace.markdownViewMode == mode {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Button(workspace.showMarkdownPreview ? "Hide Markdown Preview" : "Show Markdown Preview") {
                 workspace.showMarkdownPreview.toggle()
             }
             .keyboardShortcut("v", modifiers: [.command, .shift])
+            .disabled(!isMarkdownDoc)
 
-            Button("Toggle Follow Tail (tail -f)") {
-                if let doc = workspace.activeDocument {
+            Button(activeDoc?.followTail == true ? "Stop Following Tail" : "Follow Tail (tail -f)") {
+                if let doc = activeDoc {
                     doc.followTail.toggle()
                     workspace.flashStatus(doc.followTail ? "Following tail of \(doc.displayName)" : "Stopped following tail")
                 }
             }
+            .disabled(!hasDiskFile)
 
             Divider()
 
             Menu("Layout") {
                 ForEach(SplitLayout.allCases) { layout in
-                    Button(layout.rawValue) {
+                    Button {
                         workspace.setSplitLayout(layout)
+                    } label: {
+                        HStack {
+                            Text(layout.rawValue)
+                            if workspace.splitLayout == layout {
+                                Image(systemName: "checkmark")
+                            }
+                        }
                     }
                 }
                 Divider()
                 Button("Move Tab to Other Pane") {
                     workspace.moveActiveTabToOtherPane()
                 }
+                .disabled(!hasDoc)
             }
 
             Menu("Theme") {
                 ForEach(EditorThemeID.allCases) { id in
-                    Button(id.displayName) {
+                    Button {
                         workspace.themeID = id
+                    } label: {
+                        HStack {
+                            Text(id.displayName)
+                            if workspace.themeID == id {
+                                Image(systemName: "checkmark")
+                            }
+                        }
                     }
                 }
             }
@@ -551,6 +628,7 @@ private struct SableAppCommands: Commands {
 
             Button("Reset Zoom") { workspace.resetZoom() }
                 .keyboardShortcut("0", modifiers: .command)
+                .disabled(workspace.zoomPercentage == 100)
 
             Menu("Zoom Mode") {
                 ForEach(EditorZoomMode.allCases) { mode in
@@ -564,6 +642,29 @@ private struct SableAppCommands: Commands {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Useful Help menu links
+        CommandGroup(replacing: .help) {
+            Button("Command Palette & Shortcuts…") {
+                workspace.openCommandPalette()
+            }
+            Divider()
+            Button("Sable Website") {
+                if let url = URL(string: "https://mohammed-ram.github.io/sable/") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            Button("GitHub Repository") {
+                if let url = URL(string: "https://github.com/MOhammed-Ram/sable") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            Button("Report an Issue…") {
+                if let url = URL(string: "https://github.com/MOhammed-Ram/sable/issues") {
+                    NSWorkspace.shared.open(url)
                 }
             }
         }
