@@ -359,23 +359,45 @@ final class V2FeatureTests: XCTestCase {
         // SVG dimension extraction
         XCTAssertEqual(StructuredTreeParser.extractSVGDimensions(from: "<svg viewBox=\"0 0 512 256\"></svg>"), "512 × 256")
 
-        // HTML local asset & <base> preprocessing
+        // HTML local asset, stylesheet inlining, Vite module CSS discovery, & <base> preprocessing
         let tmpRoot = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sable-html-test-\(UUID().uuidString)", isDirectory: true)
         let docsDir = tmpRoot.appendingPathComponent("docs", isDirectory: true)
         let publicDir = tmpRoot.appendingPathComponent("public", isDirectory: true)
+        let srcDir = tmpRoot.appendingPathComponent("src", isDirectory: true)
         try? FileManager.default.createDirectory(at: docsDir, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: publicDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: srcDir, withIntermediateDirectories: true)
         let cssFile = publicDir.appendingPathComponent("site.css")
+        let baseCSS = srcDir.appendingPathComponent("base.css")
+        let docsCSS = srcDir.appendingPathComponent("docs.css")
+        let docsTS = srcDir.appendingPathComponent("docs.ts")
+        let logoFile = publicDir.appendingPathComponent("logo.svg")
         try? "body { color: #111; }".write(to: cssFile, atomically: true, encoding: .utf8)
+        try? ":root { --bg: #fafafa; }".write(to: baseCSS, atomically: true, encoding: .utf8)
+        try? "@import './base.css';\nh1 { font-family: system-ui; }".write(to: docsCSS, atomically: true, encoding: .utf8)
+        try? "import './docs.css';\nconsole.log('ready');".write(to: docsTS, atomically: true, encoding: .utf8)
+        try? "<svg></svg>".write(to: logoFile, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: tmpRoot) }
 
-        let rawHTML = "<!doctype html><html><head><link rel=\"stylesheet\" href=\"/site.css\"></head><body>Hi</body></html>"
+        let rawHTML = """
+        <!doctype html>
+        <html>
+          <head>
+            <link rel="stylesheet" crossorigin href="/site.css">
+            <script type="module" src="/src/docs.ts"></script>
+          </head>
+          <body><img src="/logo.svg"></body>
+        </html>
+        """
         let prepared = HTMLPreviewPreprocessor.prepare(
             html: rawHTML,
             fileURL: docsDir.appendingPathComponent("index.html"),
             workspaceRoot: tmpRoot
         )
         XCTAssertTrue(prepared.contains("<base href=\"\(docsDir.absoluteString)"))
-        XCTAssertTrue(prepared.contains("href=\"\(cssFile.absoluteString)\""))
+        XCTAssertTrue(prepared.contains("body { color: #111; }"))
+        XCTAssertTrue(prepared.contains("--bg: #fafafa"))
+        XCTAssertTrue(prepared.contains("font-family: system-ui"))
+        XCTAssertTrue(prepared.contains("src=\"\(logoFile.absoluteString)\""))
     }
 }

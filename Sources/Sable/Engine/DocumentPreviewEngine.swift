@@ -475,10 +475,12 @@ public enum StructuredTreeParser {
 
 public enum HTMLPreviewPreprocessor {
     /// Prepares an HTML document for local `WKWebView.loadFileURL` preview by:
-    /// 1. Resolving root-relative `href="/..."` and `src="/..."` attributes to local `file://` URLs
+    /// 1. Inlining local `<link rel="stylesheet">` files (avoiding `file://` CORS issues and resolving nested `@import`/`url()`).
+    /// 2. Discovering CSS imported by local `<script type="module" src="...ts|js">` entry points (e.g. Vite projects)
+    ///    and injecting those stylesheets into `<head>` so pages render styled even without a dev server.
+    /// 3. Resolving root-relative `href="/..."` and `src="/..."` attributes to local `file://` URLs
     ///    when a matching asset exists under `workspaceRoot`, `workspaceRoot/public`, or `fileURL`'s directory.
-    /// 2. Injecting a `<base href="...">` tag pointing to `fileURL`'s directory so relative `./` and `../`
-    ///    stylesheets, scripts, and images resolve cleanly even when loaded from a temporary preview file.
+    /// 4. Injecting a `<base href="...">` tag pointing to `fileURL`'s directory for remaining relative assets.
     public static func prepare(html: String, fileURL: URL?, workspaceRoot: URL?) -> String {
         var result = html
 
@@ -492,34 +494,69 @@ public enum HTMLPreviewPreprocessor {
             searchRoots.append(dir)
         }
 
-        // Rewrite root-relative src="/..." and href="/..." when the referenced file exists locally
+        var loadedCSSPaths = Set<String>()
+        var injectedStyles: [String] = []
+
+        // 1. Inline local <link rel="stylesheet" href="..."> tags (handles relative & root-relative, avoids crossorigin CORS errors)
+        if let linkRegex = try? NSRegularExpression(pattern: #"(?i)<link\b[^>]*>"#, options: []),
+           let hrefRegex = try? NSRegularExpression(pattern: #"(?i)\bhref\s*=\s*(["'])([^"'\?#]+)[^"']*\1"#, options: []) {
+            let ns = result as NSString
+            let matches = linkRegex.matches(in: result, range: NSRange(location: 0, length: ns.length))
+            for match in matches.reversed() {
+                let tag = ns.substring(with: match.range)
+                guard tag.range(of: #"rel\s*=\s*["'][^"']*stylesheet"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+                    continue
+                }
+                let tagNS = tag as NSString
+                guard let hrefMatch = hrefRegex.firstMatch(in: tag, range: NSRange(location: 0, length: tagNS.length)),
+                      hrefMatch.numberOfRanges >= 3 else { continue }
+                let hrefPath = tagNS.substring(with: hrefMatch.range(at: 2))
+                if let cssURL = resolveLocalFile(hrefPath, relativeTo: fileDir, searchRoots: searchRoots),
+                   let inlined = loadCSSRecursively(from: cssURL, searchRoots: searchRoots, visited: &loadedCSSPaths) {
+                    if let swiftRange = Range(match.range, in: result) {
+                        result.replaceSubrange(swiftRange, with: "<style>\n\(inlined)\n</style>")
+                    }
+                }
+            }
+        }
+
+        // 2. Discover CSS imported from local <script type="module" src="..."> entry files (Vite / bundler source HTML)
+        if let scriptRegex = try? NSRegularExpression(pattern: #"(?i)<script\b[^>]*\bsrc\s*=\s*(["'])([^"'\?#]+)[^"']*\1[^>]*>"#, options: []) {
+            let ns = result as NSString
+            let matches = scriptRegex.matches(in: result, range: NSRange(location: 0, length: ns.length))
+            var visitedScripts = Set<String>()
+            for match in matches {
+                guard match.numberOfRanges >= 3 else { continue }
+                let srcPath = ns.substring(with: match.range(at: 2))
+                if let scriptURL = resolveLocalScriptFile(srcPath, relativeTo: fileDir, searchRoots: searchRoots) {
+                    collectCSSFromScript(
+                        at: scriptURL,
+                        searchRoots: searchRoots,
+                        depth: 0,
+                        visitedScripts: &visitedScripts,
+                        visitedCSS: &loadedCSSPaths,
+                        into: &injectedStyles
+                    )
+                }
+            }
+        }
+
+        // 3. Rewrite remaining root-relative src="/..." and href="/..." when the referenced file exists locally
         if !searchRoots.isEmpty,
            let regex = try? NSRegularExpression(
             pattern: #"(?i)\b(href|src)\s*=\s*(["'])(/(?!/)[^"'\?#]+)([^"']*)\2"#,
             options: []
            ) {
-            let fm = FileManager.default
             let ns = result as NSString
             let matches = regex.matches(in: result, range: NSRange(location: 0, length: ns.length))
             for match in matches.reversed() {
                 guard match.numberOfRanges >= 5 else { continue }
                 let attr = ns.substring(with: match.range(at: 1))
                 let quote = ns.substring(with: match.range(at: 2))
-                let rawPath = ns.substring(with: match.range(at: 3)) // starts with "/"
-                let suffix = ns.substring(with: match.range(at: 4))  // optional ?query or #hash
-                let relPath = String(rawPath.dropFirst())
+                let rawPath = ns.substring(with: match.range(at: 3))
+                let suffix = ns.substring(with: match.range(at: 4))
 
-                var resolvedURL: URL?
-                for root in searchRoots {
-                    let candidate = root.appendingPathComponent(relPath)
-                    var isDir: ObjCBool = false
-                    if fm.fileExists(atPath: candidate.path, isDirectory: &isDir), !isDir.boolValue {
-                        resolvedURL = candidate
-                        break
-                    }
-                }
-
-                if let resolvedURL {
+                if let resolvedURL = resolveLocalFile(rawPath, relativeTo: fileDir, searchRoots: searchRoots) {
                     let replacement = "\(attr)=\(quote)\(resolvedURL.absoluteString)\(suffix)\(quote)"
                     if let swiftRange = Range(match.range, in: result) {
                         result.replaceSubrange(swiftRange, with: replacement)
@@ -528,22 +565,171 @@ public enum HTMLPreviewPreprocessor {
             }
         }
 
-        // Inject <base href="..."> if a file directory exists and no <base> tag is present
+        // 4. Inject <base href="..."> and any discovered module CSS into <head>
+        var headAdditions: [String] = []
         if let fileDir,
            result.range(of: "<base", options: .caseInsensitive) == nil {
             var baseHref = fileDir.absoluteString
             if !baseHref.hasSuffix("/") { baseHref += "/" }
-            let baseTag = "<base href=\"\(baseHref)\">"
+            headAdditions.append("<base href=\"\(baseHref)\">")
+        }
+        if !injectedStyles.isEmpty {
+            let combined = injectedStyles.joined(separator: "\n")
+            headAdditions.append("<style data-sable-module-css>\n\(combined)\n</style>")
+        }
 
+        if !headAdditions.isEmpty {
+            let injection = "\n" + headAdditions.joined(separator: "\n")
             if let headOpen = result.range(of: #"<head\b[^>]*>"#, options: [.regularExpression, .caseInsensitive]) {
-                result.insert(contentsOf: "\n\(baseTag)", at: headOpen.upperBound)
+                result.insert(contentsOf: injection, at: headOpen.upperBound)
             } else if let htmlOpen = result.range(of: #"<html\b[^>]*>"#, options: [.regularExpression, .caseInsensitive]) {
-                result.insert(contentsOf: "\n<head>\(baseTag)</head>", at: htmlOpen.upperBound)
+                result.insert(contentsOf: "\n<head>\(injection)\n</head>", at: htmlOpen.upperBound)
             } else {
-                result = "\(baseTag)\n\(result)"
+                result = "\(injection)\n\(result)"
             }
         }
 
         return result
+    }
+
+    private static func resolveLocalFile(_ rawPath: String, relativeTo baseDir: URL?, searchRoots: [URL]) -> URL? {
+        let lower = rawPath.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("data:") || lower.hasPrefix("file://") || lower.hasPrefix("//") {
+            return nil
+        }
+
+        let fm = FileManager.default
+        if rawPath.hasPrefix("/") {
+            let relPath = String(rawPath.dropFirst())
+            for root in searchRoots {
+                let candidate = root.appendingPathComponent(relPath).standardizedFileURL
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: candidate.path, isDirectory: &isDir), !isDir.boolValue {
+                    return candidate
+                }
+            }
+            return nil
+        }
+
+        if let baseDir {
+            let candidate = baseDir.appendingPathComponent(rawPath).standardizedFileURL
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: candidate.path, isDirectory: &isDir), !isDir.boolValue {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func resolveLocalScriptFile(_ rawPath: String, relativeTo baseDir: URL?, searchRoots: [URL]) -> URL? {
+        if let exact = resolveLocalFile(rawPath, relativeTo: baseDir, searchRoots: searchRoots) {
+            return exact
+        }
+        let exts = [".ts", ".tsx", ".js", ".jsx", ".mjs"]
+        for ext in exts {
+            if let candidate = resolveLocalFile(rawPath + ext, relativeTo: baseDir, searchRoots: searchRoots) {
+                return candidate
+            }
+        }
+        for ext in exts {
+            if let candidate = resolveLocalFile(rawPath + "/index" + ext, relativeTo: baseDir, searchRoots: searchRoots) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func collectCSSFromScript(
+        at scriptURL: URL,
+        searchRoots: [URL],
+        depth: Int,
+        visitedScripts: inout Set<String>,
+        visitedCSS: inout Set<String>,
+        into styles: inout [String]
+    ) {
+        guard depth <= 3 else { return }
+        let pathKey = scriptURL.standardizedFileURL.path
+        guard visitedScripts.insert(pathKey).inserted else { return }
+        guard let source = try? String(contentsOf: scriptURL, encoding: .utf8) else { return }
+
+        let scriptDir = scriptURL.deletingLastPathComponent()
+        guard let importRegex = try? NSRegularExpression(
+            pattern: #"(?m)^\s*import\s+(?:[^'"]+?\s+from\s+)?(["'])([^"'\?#]+)\1"#,
+            options: []
+        ) else { return }
+
+        let ns = source as NSString
+        let matches = importRegex.matches(in: source, range: NSRange(location: 0, length: ns.length))
+        for match in matches {
+            guard match.numberOfRanges >= 3 else { continue }
+            let specifier = ns.substring(with: match.range(at: 2))
+            guard specifier.hasPrefix(".") || specifier.hasPrefix("/") else { continue }
+
+            if specifier.lowercased().hasSuffix(".css") {
+                if let cssURL = resolveLocalFile(specifier, relativeTo: scriptDir, searchRoots: searchRoots),
+                   let css = loadCSSRecursively(from: cssURL, searchRoots: searchRoots, visited: &visitedCSS) {
+                    styles.append(css)
+                }
+            } else if let nestedScript = resolveLocalScriptFile(specifier, relativeTo: scriptDir, searchRoots: searchRoots) {
+                collectCSSFromScript(
+                    at: nestedScript,
+                    searchRoots: searchRoots,
+                    depth: depth + 1,
+                    visitedScripts: &visitedScripts,
+                    visitedCSS: &visitedCSS,
+                    into: &styles
+                )
+            }
+        }
+    }
+
+    private static func loadCSSRecursively(
+        from cssURL: URL,
+        searchRoots: [URL],
+        visited: inout Set<String>
+    ) -> String? {
+        let key = cssURL.standardizedFileURL.path
+        guard visited.insert(key).inserted else { return nil }
+        guard var css = try? String(contentsOf: cssURL, encoding: .utf8) else { return nil }
+
+        let cssDir = cssURL.deletingLastPathComponent()
+
+        // Inline local @import statements
+        if let importRegex = try? NSRegularExpression(
+            pattern: #"(?i)@import\s+(?:url\(\s*)?(["'])([^"'\?#]+)\1\s*\)?\s*;"#,
+            options: []
+        ) {
+            let ns = css as NSString
+            let matches = importRegex.matches(in: css, range: NSRange(location: 0, length: ns.length))
+            for match in matches.reversed() {
+                guard match.numberOfRanges >= 3 else { continue }
+                let importPath = ns.substring(with: match.range(at: 2))
+                if let importedURL = resolveLocalFile(importPath, relativeTo: cssDir, searchRoots: searchRoots),
+                   let importedCSS = loadCSSRecursively(from: importedURL, searchRoots: searchRoots, visited: &visited),
+                   let swiftRange = Range(match.range, in: css) {
+                    css.replaceSubrange(swiftRange, with: importedCSS)
+                }
+            }
+        }
+
+        // Resolve local url(...) references (fonts, background images) relative to the CSS file's folder
+        if let urlRegex = try? NSRegularExpression(
+            pattern: #"(?i)url\(\s*(["']?)([^"'\)\?#]+)([^"'\)]*)\1\s*\)"#,
+            options: []
+        ) {
+            let ns = css as NSString
+            let matches = urlRegex.matches(in: css, range: NSRange(location: 0, length: ns.length))
+            for match in matches.reversed() {
+                guard match.numberOfRanges >= 4 else { continue }
+                let rawPath = ns.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                let suffix = ns.substring(with: match.range(at: 3))
+                if let resolved = resolveLocalFile(rawPath, relativeTo: cssDir, searchRoots: searchRoots),
+                   let swiftRange = Range(match.range, in: css) {
+                    css.replaceSubrange(swiftRange, with: "url(\"\(resolved.absoluteString)\(suffix)\")")
+                }
+            }
+        }
+
+        return css
     }
 }
