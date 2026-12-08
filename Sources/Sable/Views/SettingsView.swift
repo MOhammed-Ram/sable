@@ -34,7 +34,7 @@ public struct SettingsView: View {
                 }
         }
         .padding(18)
-        .frame(width: 480, height: 340)
+        .frame(width: 500, height: 390)
     }
 
     private var appearanceTab: some View {
@@ -70,6 +70,18 @@ public struct SettingsView: View {
                     .font(.system(size: 12, design: .monospaced))
                     .frame(width: 52, alignment: .trailing)
             }
+
+            Picker("Zoom Behavior", selection: $workspace.zoomMode) {
+                ForEach(EditorZoomMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+
+            Text(workspace.zoomMode == .canvas
+                 ? "Scales the editor canvas smoothly (like a web page) via pinch, ⌘+/⌘−/⌘0, or ⌘+Scroll without changing your font size."
+                 : "Zoom shortcuts (⌘+/⌘−/⌘0 and ⌘+Scroll) increase or decrease your editor font size directly.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
 
             Toggle("Show Minimap", isOn: $workspace.showMinimap)
             Toggle("Show Indent Guides", isOn: $workspace.showIndentGuides)

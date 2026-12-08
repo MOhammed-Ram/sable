@@ -178,6 +178,40 @@ public struct StatusBarView: View {
                 .fixedSize()
             }
 
+            // Zoom indicator & quick mode switcher
+            Menu {
+                Button("Zoom In (⌘+)") { workspace.zoomIn() }
+                Button("Zoom Out (⌘−)") { workspace.zoomOut() }
+                Button("Reset Zoom (⌘0)") { workspace.resetZoom() }
+                Divider()
+                Section("Zoom Mode") {
+                    ForEach(EditorZoomMode.allCases) { mode in
+                        Button {
+                            workspace.zoomMode = mode
+                            workspace.flashStatus("Zoom mode: \(mode.displayName)")
+                        } label: {
+                            HStack {
+                                Text(mode.displayName)
+                                if workspace.zoomMode == mode {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 9.5))
+                    Text("\(workspace.zoomPercentage)%")
+                        .font(.system(size: 11, design: .monospaced))
+                }
+                .foregroundStyle(workspace.zoomPercentage != 100 ? theme.accent : theme.secondaryText)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Canvas / Font Zoom (\(workspace.zoomMode.displayName))")
+
             Menu {
                 ForEach(EditorThemeID.allCases) { id in
                     Button {

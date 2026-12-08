@@ -253,4 +253,34 @@ final class V2FeatureTests: XCTestCase {
         XCTAssertEqual(listBlocks[1][0].isChecked, true)
         XCTAssertEqual(listBlocks[1][1].isChecked, false)
     }
+
+    @MainActor
+    func testCanvasZoomDefaultAndFontSizeZoomMode() {
+        UserDefaults.standard.removeObject(forKey: "sable.zoomMode")
+        let ws = WorkspaceState(restorePreviousSession: false)
+
+        // Default mode is Canvas Zoom — zooming scales canvas without altering fontSize
+        XCTAssertEqual(ws.zoomMode, .canvas)
+        let originalFontSize = ws.fontSize
+        ws.zoomIn()
+        ws.zoomIn()
+        XCTAssertEqual(ws.fontSize, originalFontSize)
+        XCTAssertEqual(ws.zoomPercentage, 120)
+
+        let composite = EditorCompositeNSView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        composite.textView.loadDocumentText("line 1\nline 2\nline 3", language: .plainText)
+        composite.layout()
+        let baseGutterW = composite.gutterView.requiredWidth
+        composite.setCanvasMagnification(1.5)
+        XCTAssertEqual(composite.scrollView.magnification, 1.5, accuracy: 0.01)
+        XCTAssertGreaterThan(composite.gutterView.requiredWidth, baseGutterW)
+
+        // Switching to Font Size mode resets canvasZoom to 1.0 and scales fontSize directly
+        ws.zoomMode = .fontSize
+        XCTAssertEqual(ws.canvasZoom, 1.0, accuracy: 0.001)
+        ws.zoomIn()
+        XCTAssertEqual(ws.fontSize, originalFontSize + 1)
+        ws.resetZoom()
+        XCTAssertEqual(ws.fontSize, 13.5)
+    }
 }

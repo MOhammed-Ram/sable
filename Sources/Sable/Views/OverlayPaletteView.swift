@@ -466,9 +466,11 @@ public struct OverlayPaletteView: View {
             ("cmd.view.guides", "View: Toggle Indent Guides", "Show or hide vertical indentation guides", nil, "increase.indent", { workspace.showIndentGuides.toggle() }),
             ("cmd.view.invisibles", "View: Toggle Invisible Whitespace", "Show dots for spaces and arrows for tabs", nil, "eye", { workspace.showInvisibles.toggle() }),
             ("cmd.view.mdpreview", "View: Toggle Markdown Preview", "Show live rendered preview beside Markdown files", "⇧⌘V", "doc.richtext", { workspace.showMarkdownPreview.toggle() }),
-            ("cmd.view.zoomin", "View: Increase Font Size", "Make editor text larger", "⌘+", "textformat.size.larger", { workspace.fontSize += 1 }),
-            ("cmd.view.zoomout", "View: Decrease Font Size", "Make editor text smaller", "⌘-", "textformat.size.smaller", { workspace.fontSize -= 1 }),
-            ("cmd.view.zoomreset", "View: Reset Font Size", "Reset editor font size to 13.5 pt", "⌘0", "textformat.size", { workspace.fontSize = 13.5 }),
+            ("cmd.view.zoomin", "View: Zoom In", "Zoom in (\(workspace.zoomMode.displayName))", "⌘+", "plus.magnifyingglass", { workspace.zoomIn() }),
+            ("cmd.view.zoomout", "View: Zoom Out", "Zoom out (\(workspace.zoomMode.displayName))", "⌘-", "minus.magnifyingglass", { workspace.zoomOut() }),
+            ("cmd.view.zoomreset", "View: Reset Zoom (100%)", "Reset zoom to default", "⌘0", "1.magnifyingglass", { workspace.resetZoom() }),
+            ("cmd.view.zoommode.canvas", "Zoom Mode: Canvas Zoom (Scale View)", "Zoom canvas like a web page without changing font size", workspace.zoomMode == .canvas ? "Active" : nil, "arrow.up.left.and.arrow.down.right", { workspace.zoomMode = .canvas }),
+            ("cmd.view.zoommode.font", "Zoom Mode: Font Size (Reflow Text)", "Change editor font size when zooming", workspace.zoomMode == .fontSize ? "Active" : nil, "textformat.size", { workspace.zoomMode = .fontSize }),
             ("cmd.split.move", "Layout: Move Tab to Other Pane", "Send active tab to the adjacent split pane", nil, "rectangle.split.2x1", { workspace.moveActiveTabToOtherPane() })
         ]
 

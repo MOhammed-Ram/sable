@@ -1,14 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Native AppKit container hosting [LineNumberGutterView | NSScrollView(CodeTextView) | MinimapView].
+/// NSScrollView subclass adding Cmd + Scroll Wheel zooming on top of native pinch magnification.
+public final class EditorScrollView: NSScrollView {
+    public var onCommandScrollZoom: ((_ deltaY: CGFloat) -> Void)?
+
+    public override func scrollWheel(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), abs(event.scrollingDeltaY) > 0.1 {
+            onCommandScrollZoom?(event.scrollingDeltaY)
+            return
+        }
+        super.scrollWheel(with: event)
+    }
+}
+
+/// Native AppKit container hosting [LineNumberGutterView | EditorScrollView(CodeTextView) | MinimapView].
 public final class EditorCompositeNSView: NSView {
     private static let maxTextExtent: CGFloat = 10_000_000
 
     public let gutterView = LineNumberGutterView()
-    public let scrollView = NSScrollView()
+    public let scrollView = EditorScrollView()
     public let textView: CodeTextView
     public let minimapView = MinimapView()
+
+    public var onLiveMagnificationChange: ((CGFloat) -> Void)?
 
     public var showMinimap: Bool = true {
         didSet {
@@ -21,7 +36,21 @@ public final class EditorCompositeNSView: NSView {
         didSet { configureWordWrap() }
     }
 
+    public var allowsCanvasMagnification: Bool = true {
+        didSet {
+            scrollView.allowsMagnification = allowsCanvasMagnification
+            if !allowsCanvasMagnification && abs(scrollView.magnification - 1.0) > 0.001 {
+                scrollView.magnification = 1.0
+                needsLayout = true
+                gutterView.needsDisplay = true
+                minimapView.needsDisplay = true
+            }
+        }
+    }
+
     private var scrollObserver: NSObjectProtocol?
+    private var liveMagnifyObserver: NSObjectProtocol?
+    private var endMagnifyObserver: NSObjectProtocol?
     private let minimapWidth: CGFloat = 96
 
     public override init(frame frameRect: NSRect) {
@@ -50,6 +79,12 @@ public final class EditorCompositeNSView: NSView {
         if let scrollObserver {
             NotificationCenter.default.removeObserver(scrollObserver)
         }
+        if let liveMagnifyObserver {
+            NotificationCenter.default.removeObserver(liveMagnifyObserver)
+        }
+        if let endMagnifyObserver {
+            NotificationCenter.default.removeObserver(endMagnifyObserver)
+        }
     }
 
     private func setupHierarchy() {
@@ -61,6 +96,10 @@ public final class EditorCompositeNSView: NSView {
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = true
+        scrollView.allowsMagnification = true
+        scrollView.minMagnification = 0.5
+        scrollView.maxMagnification = 3.0
+        scrollView.magnification = 1.0
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsetsZero
         scrollView.documentView = textView
@@ -88,9 +127,51 @@ public final class EditorCompositeNSView: NSView {
             object: scrollView.contentView,
             queue: .main
         ) { [weak self] _ in
-            self?.gutterView.needsDisplay = true
-            self?.minimapView.needsDisplay = true
+            guard let self else { return }
+            self.gutterView.updateRequiredWidth()
+            self.gutterView.needsDisplay = true
+            self.minimapView.needsDisplay = true
+            if self.allowsCanvasMagnification {
+                self.onLiveMagnificationChange?(self.scrollView.magnification)
+            }
         }
+
+        let handleMagnify: (Notification) -> Void = { [weak self] _ in
+            guard let self else { return }
+            self.gutterView.updateRequiredWidth()
+            self.needsLayout = true
+            self.gutterView.needsDisplay = true
+            self.minimapView.needsDisplay = true
+            self.onLiveMagnificationChange?(self.scrollView.magnification)
+        }
+
+        liveMagnifyObserver = NotificationCenter.default.addObserver(
+            forName: NSScrollView.willStartLiveMagnifyNotification,
+            object: scrollView,
+            queue: .main,
+            using: handleMagnify
+        )
+        endMagnifyObserver = NotificationCenter.default.addObserver(
+            forName: NSScrollView.didEndLiveMagnifyNotification,
+            object: scrollView,
+            queue: .main,
+            using: handleMagnify
+        )
+    }
+
+    public func setCanvasMagnification(_ target: CGFloat) {
+        let clamped = max(scrollView.minMagnification, min(scrollView.maxMagnification, target))
+        guard abs(scrollView.magnification - clamped) > 0.005 else { return }
+        // Preserve top-left visible origin cleanly when zooming via keyboard/buttons
+        let visibleCenter = NSPoint(
+            x: scrollView.contentView.bounds.minX,
+            y: scrollView.contentView.bounds.minY + scrollView.contentView.bounds.height * 0.25
+        )
+        scrollView.setMagnification(clamped, centeredAt: visibleCenter)
+        gutterView.updateRequiredWidth()
+        needsLayout = true
+        gutterView.needsDisplay = true
+        minimapView.needsDisplay = true
     }
 
     private func configureWordWrap() {
@@ -193,6 +274,27 @@ public struct EditorPaneContainer: NSViewRepresentable {
             Task { @MainActor in
                 workspace?.activePaneID = paneID
                 workspace?.refreshFindMatches()
+            }
+        }
+
+        composite.onLiveMagnificationChange = { [weak workspace] mag in
+            Task { @MainActor in
+                guard let workspace, workspace.zoomMode == .canvas else { return }
+                let rounded = (mag * 100).rounded() / 100
+                if abs(workspace.canvasZoom - rounded) > 0.005 {
+                    workspace.canvasZoom = rounded
+                }
+            }
+        }
+
+        composite.scrollView.onCommandScrollZoom = { [weak workspace] deltaY in
+            Task { @MainActor in
+                guard let workspace else { return }
+                if deltaY > 0 {
+                    workspace.zoomIn()
+                } else {
+                    workspace.zoomOut()
+                }
             }
         }
 
@@ -336,6 +438,15 @@ public struct EditorPaneContainer: NSViewRepresentable {
             return workspace.allOpenDocuments
                 .filter { $0.id != document?.id && !$0.isLargeFile }
                 .map(\.content)
+        }
+
+        let allowCanvasZoom = (workspace.zoomMode == .canvas)
+        if composite.allowsCanvasMagnification != allowCanvasZoom {
+            composite.allowsCanvasMagnification = allowCanvasZoom
+        }
+        let targetMag = allowCanvasZoom ? workspace.canvasZoom : 1.0
+        if abs(composite.scrollView.magnification - targetMag) > 0.005 {
+            composite.setCanvasMagnification(targetMag)
         }
 
         let isMarkdownSplit = (document.language == .markdown && workspace.markdownViewMode == .split)

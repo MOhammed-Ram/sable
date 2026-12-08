@@ -142,6 +142,13 @@ private struct SableAppCommands: Commands {
     }
 
     var body: some Commands {
+        // Custom About Sable menu item
+        CommandGroup(replacing: .appInfo) {
+            Button("About Sable") {
+                openWindow(id: "about-sable")
+            }
+        }
+
         // File menu
         CommandGroup(replacing: .newItem) {
             Button("New File") { workspace.newTab() }
@@ -514,14 +521,29 @@ private struct SableAppCommands: Commands {
 
             Divider()
 
-            Button("Increase Font Size") { workspace.fontSize += 1 }
+            Button("Zoom In") { workspace.zoomIn() }
                 .keyboardShortcut("+", modifiers: .command)
 
-            Button("Decrease Font Size") { workspace.fontSize -= 1 }
+            Button("Zoom Out") { workspace.zoomOut() }
                 .keyboardShortcut("-", modifiers: .command)
 
-            Button("Reset Font Size") { workspace.fontSize = 13.5 }
+            Button("Reset Zoom") { workspace.resetZoom() }
                 .keyboardShortcut("0", modifiers: .command)
+
+            Menu("Zoom Mode") {
+                ForEach(EditorZoomMode.allCases) { mode in
+                    Button {
+                        workspace.zoomMode = mode
+                    } label: {
+                        HStack {
+                            Text(mode.displayName)
+                            if workspace.zoomMode == mode {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -538,6 +560,12 @@ struct SableApp: App {
         .commands {
             SableAppCommands()
         }
+
+        Window("About Sable", id: "about-sable") {
+            AboutView(theme: SableAppDelegate.sharedWorkspace.theme)
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
 
         Settings {
             SettingsView(workspace: SableAppDelegate.sharedWorkspace)

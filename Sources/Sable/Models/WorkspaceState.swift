@@ -18,6 +18,20 @@ public enum MarkdownViewMode: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
+public enum EditorZoomMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case canvas = "canvas"
+    case fontSize = "fontSize"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .canvas: return "Canvas Zoom (Scale View)"
+        case .fontSize: return "Font Size (Reflow Text)"
+        }
+    }
+}
+
 public enum OverlayMode: Equatable, Sendable {
     case none
     case gotoAnything(initialPrefix: String)
@@ -162,9 +176,23 @@ public final class WorkspaceState {
     }
     public var fontSize: CGFloat = 13.5 {
         didSet {
-            let clamped = max(10, min(28, fontSize))
+            let clamped = max(10, min(32, fontSize))
             if fontSize != clamped { fontSize = clamped }
             UserDefaults.standard.set(Double(fontSize), forKey: "sable.fontSize")
+        }
+    }
+    public var zoomMode: EditorZoomMode = .canvas {
+        didSet {
+            UserDefaults.standard.set(zoomMode.rawValue, forKey: "sable.zoomMode")
+            if zoomMode == .fontSize && abs(canvasZoom - 1.0) > 0.001 {
+                canvasZoom = 1.0
+            }
+        }
+    }
+    public var canvasZoom: CGFloat = 1.0 {
+        didSet {
+            let clamped = max(0.5, min(3.0, (canvasZoom * 100).rounded() / 100))
+            if abs(canvasZoom - clamped) > 0.0001 { canvasZoom = clamped }
         }
     }
     public var lineHeightMultiple: CGFloat = 1.26 {
@@ -279,8 +307,12 @@ public final class WorkspaceState {
             self.fontName = savedFont
         }
         let savedSize = ud.double(forKey: "sable.fontSize")
-        if savedSize >= 10 && savedSize <= 28 {
+        if savedSize >= 10 && savedSize <= 32 {
             self.fontSize = CGFloat(savedSize)
+        }
+        if let savedZoomMode = ud.string(forKey: "sable.zoomMode"),
+           let parsedZoom = EditorZoomMode(rawValue: savedZoomMode) {
+            self.zoomMode = parsedZoom
         }
         let savedLH = ud.double(forKey: "sable.lineHeightMultiple")
         if savedLH >= 1.05 && savedLH <= 1.8 {
@@ -1512,6 +1544,42 @@ public final class WorkspaceState {
                 self.projectSearchResults = found
                 self.isSearchingProject = false
             }
+        }
+    }
+
+    public func zoomIn() {
+        switch zoomMode {
+        case .canvas:
+            canvasZoom = min(3.0, canvasZoom + 0.1)
+        case .fontSize:
+            fontSize = min(32, fontSize + 1)
+        }
+    }
+
+    public func zoomOut() {
+        switch zoomMode {
+        case .canvas:
+            canvasZoom = max(0.5, canvasZoom - 0.1)
+        case .fontSize:
+            fontSize = max(10, fontSize - 1)
+        }
+    }
+
+    public func resetZoom() {
+        switch zoomMode {
+        case .canvas:
+            canvasZoom = 1.0
+        case .fontSize:
+            fontSize = 13.5
+        }
+    }
+
+    public var zoomPercentage: Int {
+        switch zoomMode {
+        case .canvas:
+            return Int((canvasZoom * 100).rounded())
+        case .fontSize:
+            return Int(((fontSize / 13.5) * 100).rounded())
         }
     }
 

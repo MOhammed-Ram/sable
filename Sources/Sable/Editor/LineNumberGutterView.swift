@@ -25,15 +25,19 @@ public final class LineNumberGutterView: NSView {
 
     public override var isFlipped: Bool { true }
 
+    private var currentMagnification: CGFloat {
+        max(0.25, textView?.enclosingScrollView?.magnification ?? 1.0)
+    }
+
     public var requiredWidth: CGFloat {
         let lineCount = max(1, textView?.cachedLineCount ?? 1)
         let digits = max(3, String(lineCount).count)
         let digitWidth = ceil(("8" as NSString).size(withAttributes: [.font: gutterFont]).width)
-        return max(54, CGFloat(digits) * digitWidth + 34)
+        return max(54 * currentMagnification, CGFloat(digits) * digitWidth + 34 * currentMagnification)
     }
 
     private var gutterFont: NSFont {
-        NSFont.monospacedDigitSystemFont(ofSize: max(10, editorFont.pointSize - 1.5), weight: .regular)
+        NSFont.monospacedDigitSystemFont(ofSize: max(8, (editorFont.pointSize - 1.5) * currentMagnification), weight: .regular)
     }
 
     public func updateRequiredWidth() {
@@ -76,6 +80,7 @@ public final class LineNumberGutterView: NSView {
         }
 
         let visibleRect = scrollView.contentView.bounds
+        let mag = max(0.25, scrollView.magnification)
         let textOriginY = textView.textContainerOrigin.y
         let nsString = textView.string as NSString
 
@@ -86,24 +91,25 @@ public final class LineNumberGutterView: NSView {
         let foldedStartLines = textView.foldedStartLines
         let foldedHiddenRanges = textView.activeFoldedRegions.map(\.hiddenCharRange)
 
+        let scaledFont = gutterFont
         let normalAttrs: [NSAttributedString.Key: Any] = [
-            .font: gutterFont,
+            .font: scaledFont,
             .foregroundColor: theme.gutterTextNS
         ]
         let activeAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: gutterFont.pointSize, weight: .semibold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: scaledFont.pointSize, weight: .semibold),
             .foregroundColor: theme.gutterActiveTextNS
         ]
 
         // Handle completely empty buffer cleanly
         if nsString.length == 0 {
-            let lineH = max(16, editorFont.ascender - editorFont.descender + 4)
-            let y = textOriginY - visibleRect.minY
+            let lineH = max(16, editorFont.ascender - editorFont.descender + 4) * mag
+            let y = (textOriginY - visibleRect.minY) * mag
             theme.currentLineNS.withAlphaComponent(0.7).setFill()
             NSRect(x: 0, y: y, width: bounds.width - 1, height: lineH).fill()
             let numStr = "1" as NSString
             let size = numStr.size(withAttributes: activeAttrs)
-            numStr.draw(at: NSPoint(x: bounds.width - size.width - 18, y: y + (lineH - size.height) / 2.0), withAttributes: activeAttrs)
+            numStr.draw(at: NSPoint(x: bounds.width - size.width - 18 * mag, y: y + (lineH - size.height) / 2.0), withAttributes: activeAttrs)
             return
         }
 
@@ -150,41 +156,44 @@ public final class LineNumberGutterView: NSView {
                 }
 
                 if lineRect.height > 0 {
-                    let y = lineRect.minY + textOriginY - visibleRect.minY
+                    let y = (lineRect.minY + textOriginY - visibleRect.minY) * mag
+                    let scaledH = lineRect.height * mag
                     let isActive = activeLineNumbers.contains(lineNumber)
 
                     if isActive {
                         theme.currentLineNS.withAlphaComponent(0.7).setFill()
-                        NSRect(x: 0, y: y, width: bounds.width - 1, height: lineRect.height).fill()
+                        NSRect(x: 0, y: y, width: bounds.width - 1, height: scaledH).fill()
                     }
 
                     // Git diff gutter bar on the left edge
                     if let status = gitDiffLines[lineNumber] {
-                        drawGitMarker(status: status, y: y, height: lineRect.height)
+                        drawGitMarker(status: status, y: y, height: scaledH)
                     }
 
                     // Bookmark dot indicator
                     if bookmarkedLines.contains(lineNumber) {
                         NSColor(hex: theme.accentHex).setFill()
-                        let dotRect = NSRect(x: 7, y: y + (lineRect.height - 6) / 2.0, width: 6, height: 6)
+                        let dotSize = max(4, 6 * mag)
+                        let dotRect = NSRect(x: 7 * mag, y: y + (scaledH - dotSize) / 2.0, width: dotSize, height: dotSize)
                         NSBezierPath(ovalIn: dotRect).fill()
                     }
 
-                    lineHitRects.append((lineNumber, NSRect(x: 0, y: y, width: bounds.width - 16, height: lineRect.height)))
+                    let chevronBand = 16 * mag
+                    lineHitRects.append((lineNumber, NSRect(x: 0, y: y, width: bounds.width - chevronBand, height: scaledH)))
 
                     let numStr = "\(lineNumber)" as NSString
                     let attrs = isActive ? activeAttrs : normalAttrs
                     let size = numStr.size(withAttributes: attrs)
                     let drawPoint = NSPoint(
-                        x: bounds.width - size.width - 18,
-                        y: y + (lineRect.height - size.height) / 2.0
+                        x: bounds.width - size.width - 18 * mag,
+                        y: y + (scaledH - size.height) / 2.0
                     )
                     numStr.draw(at: drawPoint, withAttributes: attrs)
 
                     // Fold chevron indicator on right side of gutter
                     if foldableStartLines.contains(lineNumber) {
                         let isFolded = foldedStartLines.contains(lineNumber)
-                        let chevronRect = NSRect(x: bounds.width - 16, y: y, width: 14, height: lineRect.height)
+                        let chevronRect = NSRect(x: bounds.width - chevronBand, y: y, width: 14 * mag, height: scaledH)
                         foldHitRects.append((lineNumber, chevronRect))
                         drawFoldChevron(in: chevronRect, folded: isFolded)
                     }
@@ -199,16 +208,17 @@ public final class LineNumberGutterView: NSView {
             if charIndex == nsString.length && nsString.length > 0 && nsString.character(at: nsString.length - 1) == 10 {
                 let extraRect = layoutManager.extraLineFragmentRect
                 if extraRect.height > 0 {
-                    let y = extraRect.minY + textOriginY - visibleRect.minY
+                    let y = (extraRect.minY + textOriginY - visibleRect.minY) * mag
+                    let scaledH = extraRect.height * mag
                     let isActive = activeLineNumbers.contains(lineNumber)
                     if isActive {
                         theme.currentLineNS.withAlphaComponent(0.7).setFill()
-                        NSRect(x: 0, y: y, width: bounds.width - 1, height: extraRect.height).fill()
+                        NSRect(x: 0, y: y, width: bounds.width - 1, height: scaledH).fill()
                     }
                     let numStr = "\(lineNumber)" as NSString
                     let attrs = isActive ? activeAttrs : normalAttrs
                     let size = numStr.size(withAttributes: attrs)
-                    numStr.draw(at: NSPoint(x: bounds.width - size.width - 18, y: y + (extraRect.height - size.height) / 2.0), withAttributes: attrs)
+                    numStr.draw(at: NSPoint(x: bounds.width - size.width - 18 * mag, y: y + (scaledH - size.height) / 2.0), withAttributes: attrs)
                 }
                 break
             }
