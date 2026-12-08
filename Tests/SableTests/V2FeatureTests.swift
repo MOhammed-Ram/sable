@@ -358,5 +358,24 @@ final class V2FeatureTests: XCTestCase {
 
         // SVG dimension extraction
         XCTAssertEqual(StructuredTreeParser.extractSVGDimensions(from: "<svg viewBox=\"0 0 512 256\"></svg>"), "512 × 256")
+
+        // HTML local asset & <base> preprocessing
+        let tmpRoot = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sable-html-test-\(UUID().uuidString)", isDirectory: true)
+        let docsDir = tmpRoot.appendingPathComponent("docs", isDirectory: true)
+        let publicDir = tmpRoot.appendingPathComponent("public", isDirectory: true)
+        try? FileManager.default.createDirectory(at: docsDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: publicDir, withIntermediateDirectories: true)
+        let cssFile = publicDir.appendingPathComponent("site.css")
+        try? "body { color: #111; }".write(to: cssFile, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+
+        let rawHTML = "<!doctype html><html><head><link rel=\"stylesheet\" href=\"/site.css\"></head><body>Hi</body></html>"
+        let prepared = HTMLPreviewPreprocessor.prepare(
+            html: rawHTML,
+            fileURL: docsDir.appendingPathComponent("index.html"),
+            workspaceRoot: tmpRoot
+        )
+        XCTAssertTrue(prepared.contains("<base href=\"\(docsDir.absoluteString)"))
+        XCTAssertTrue(prepared.contains("href=\"\(cssFile.absoluteString)\""))
     }
 }

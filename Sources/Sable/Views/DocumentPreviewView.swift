@@ -7,6 +7,7 @@ public struct DocumentPreviewView: View {
     public let kind: DocumentPreviewKind
     public let content: String
     public let fileURL: URL?
+    public let workspaceRoot: URL?
     public let displayName: String
     public let theme: EditorTheme
     public var zoomScale: CGFloat = 1.0
@@ -16,6 +17,7 @@ public struct DocumentPreviewView: View {
         kind: DocumentPreviewKind,
         content: String,
         fileURL: URL?,
+        workspaceRoot: URL? = nil,
         displayName: String,
         theme: EditorTheme,
         zoomScale: CGFloat = 1.0,
@@ -24,6 +26,7 @@ public struct DocumentPreviewView: View {
         self.kind = kind
         self.content = content
         self.fileURL = fileURL
+        self.workspaceRoot = workspaceRoot
         self.displayName = displayName
         self.theme = theme
         self.zoomScale = zoomScale
@@ -44,6 +47,7 @@ public struct DocumentPreviewView: View {
                 mode: .html,
                 source: content,
                 fileURL: fileURL,
+                workspaceRoot: workspaceRoot,
                 displayName: displayName,
                 theme: theme,
                 zoomScale: zoomScale
@@ -53,6 +57,7 @@ public struct DocumentPreviewView: View {
                 mode: .svg,
                 source: content,
                 fileURL: fileURL,
+                workspaceRoot: workspaceRoot,
                 displayName: displayName,
                 theme: theme,
                 zoomScale: zoomScale
@@ -121,6 +126,7 @@ private struct WebDocumentPreviewView: View {
     let mode: WebPreviewMode
     let source: String
     let fileURL: URL?
+    let workspaceRoot: URL?
     let displayName: String
     let theme: EditorTheme
     let zoomScale: CGFloat
@@ -131,7 +137,11 @@ private struct WebDocumentPreviewView: View {
     private var renderedHTML: String {
         switch mode {
         case .html:
-            return source
+            return HTMLPreviewPreprocessor.prepare(
+                html: source,
+                fileURL: fileURL,
+                workspaceRoot: workspaceRoot
+            )
         case .svg:
             let bgCSS: String
             switch svgBackdrop {
@@ -279,12 +289,13 @@ private struct WebDocumentPreviewView: View {
             SableWebViewRepresentable(
                 html: renderedHTML,
                 baseURL: fileURL?.deletingLastPathComponent(),
+                drawsBackground: mode == .html,
                 zoomScale: max(0.5, min(3.0, zoomScale)),
                 reloadNonce: reloadNonce
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(theme.editorBackground)
+        .background(mode == .html ? Color.white : theme.editorBackground)
     }
 
     private func openInExternalBrowser() {
@@ -303,6 +314,7 @@ private struct WebDocumentPreviewView: View {
 private struct SableWebViewRepresentable: NSViewRepresentable {
     let html: String
     let baseURL: URL?
+    let drawsBackground: Bool
     let zoomScale: CGFloat
     let reloadNonce: Int
 
@@ -316,13 +328,14 @@ private struct SableWebViewRepresentable: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.allowsMagnification = true
-        webView.setValue(false, forKey: "drawsBackground")
+        webView.setValue(drawsBackground, forKey: "drawsBackground")
         webView.pageZoom = Double(zoomScale)
         context.coordinator.loadIfNeeded(webView: webView, html: html, baseURL: baseURL, reloadNonce: reloadNonce)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        webView.setValue(drawsBackground, forKey: "drawsBackground")
         let targetZoom = Double(zoomScale)
         if abs(webView.pageZoom - targetZoom) > 0.005 {
             webView.pageZoom = targetZoom
@@ -335,6 +348,23 @@ private struct SableWebViewRepresentable: NSViewRepresentable {
         private var lastBaseURL: URL? = nil
         private var lastReloadNonce: Int = -1
         private var pendingLoadWorkItem: DispatchWorkItem?
+        private let tempPreviewURL: URL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("sable-live-preview-\(UUID().uuidString).html")
+
+        deinit {
+            try? FileManager.default.removeItem(at: tempPreviewURL)
+        }
+
+        private func performLoad(webView: WKWebView, html: String, baseURL: URL?) {
+            // Write to a local temp HTML file and load via loadFileURL(allowingReadAccessTo: "/")
+            // so WebKit permits local CSS, JS, fonts, and images from the project directory.
+            do {
+                try html.write(to: tempPreviewURL, atomically: true, encoding: .utf8)
+                webView.loadFileURL(tempPreviewURL, allowingReadAccessTo: URL(fileURLWithPath: "/"))
+            } catch {
+                webView.loadHTMLString(html, baseURL: baseURL)
+            }
+        }
 
         func loadIfNeeded(webView: WKWebView, html: String, baseURL: URL?, reloadNonce: Int) {
             let needsReload = (html != lastHTML) || (baseURL != lastBaseURL) || (reloadNonce != lastReloadNonce)
@@ -347,11 +377,12 @@ private struct SableWebViewRepresentable: NSViewRepresentable {
 
             pendingLoadWorkItem?.cancel()
             if isInitialLoad {
-                webView.loadHTMLString(html, baseURL: baseURL)
+                performLoad(webView: webView, html: html, baseURL: baseURL)
             } else {
                 // Slight debounce while typing in Split mode to avoid flickering on every keystroke
-                let work = DispatchWorkItem { [weak webView] in
-                    webView?.loadHTMLString(html, baseURL: baseURL)
+                let work = DispatchWorkItem { [weak self, weak webView] in
+                    guard let self, let webView else { return }
+                    self.performLoad(webView: webView, html: html, baseURL: baseURL)
                 }
                 pendingLoadWorkItem = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: work)

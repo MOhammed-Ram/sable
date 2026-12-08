@@ -470,3 +470,80 @@ public enum StructuredTreeParser {
         return nil
     }
 }
+
+// MARK: - Local HTML Preview Preprocessor
+
+public enum HTMLPreviewPreprocessor {
+    /// Prepares an HTML document for local `WKWebView.loadFileURL` preview by:
+    /// 1. Resolving root-relative `href="/..."` and `src="/..."` attributes to local `file://` URLs
+    ///    when a matching asset exists under `workspaceRoot`, `workspaceRoot/public`, or `fileURL`'s directory.
+    /// 2. Injecting a `<base href="...">` tag pointing to `fileURL`'s directory so relative `./` and `../`
+    ///    stylesheets, scripts, and images resolve cleanly even when loaded from a temporary preview file.
+    public static func prepare(html: String, fileURL: URL?, workspaceRoot: URL?) -> String {
+        var result = html
+
+        let fileDir = fileURL?.deletingLastPathComponent()
+        var searchRoots: [URL] = []
+        if let root = workspaceRoot {
+            searchRoots.append(root)
+            searchRoots.append(root.appendingPathComponent("public", isDirectory: true))
+        }
+        if let dir = fileDir, !searchRoots.contains(dir) {
+            searchRoots.append(dir)
+        }
+
+        // Rewrite root-relative src="/..." and href="/..." when the referenced file exists locally
+        if !searchRoots.isEmpty,
+           let regex = try? NSRegularExpression(
+            pattern: #"(?i)\b(href|src)\s*=\s*(["'])(/(?!/)[^"'\?#]+)([^"']*)\2"#,
+            options: []
+           ) {
+            let fm = FileManager.default
+            let ns = result as NSString
+            let matches = regex.matches(in: result, range: NSRange(location: 0, length: ns.length))
+            for match in matches.reversed() {
+                guard match.numberOfRanges >= 5 else { continue }
+                let attr = ns.substring(with: match.range(at: 1))
+                let quote = ns.substring(with: match.range(at: 2))
+                let rawPath = ns.substring(with: match.range(at: 3)) // starts with "/"
+                let suffix = ns.substring(with: match.range(at: 4))  // optional ?query or #hash
+                let relPath = String(rawPath.dropFirst())
+
+                var resolvedURL: URL?
+                for root in searchRoots {
+                    let candidate = root.appendingPathComponent(relPath)
+                    var isDir: ObjCBool = false
+                    if fm.fileExists(atPath: candidate.path, isDirectory: &isDir), !isDir.boolValue {
+                        resolvedURL = candidate
+                        break
+                    }
+                }
+
+                if let resolvedURL {
+                    let replacement = "\(attr)=\(quote)\(resolvedURL.absoluteString)\(suffix)\(quote)"
+                    if let swiftRange = Range(match.range, in: result) {
+                        result.replaceSubrange(swiftRange, with: replacement)
+                    }
+                }
+            }
+        }
+
+        // Inject <base href="..."> if a file directory exists and no <base> tag is present
+        if let fileDir,
+           result.range(of: "<base", options: .caseInsensitive) == nil {
+            var baseHref = fileDir.absoluteString
+            if !baseHref.hasSuffix("/") { baseHref += "/" }
+            let baseTag = "<base href=\"\(baseHref)\">"
+
+            if let headOpen = result.range(of: #"<head\b[^>]*>"#, options: [.regularExpression, .caseInsensitive]) {
+                result.insert(contentsOf: "\n\(baseTag)", at: headOpen.upperBound)
+            } else if let htmlOpen = result.range(of: #"<html\b[^>]*>"#, options: [.regularExpression, .caseInsensitive]) {
+                result.insert(contentsOf: "\n<head>\(baseTag)</head>", at: htmlOpen.upperBound)
+            } else {
+                result = "\(baseTag)\n\(result)"
+            }
+        }
+
+        return result
+    }
+}
