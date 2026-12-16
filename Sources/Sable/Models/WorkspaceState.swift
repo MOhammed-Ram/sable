@@ -307,7 +307,7 @@ public final class WorkspaceState {
         return result
     }
 
-    public init(restorePreviousSession: Bool = false) {
+    public init(restorePreviousSession: Bool = false, includeWelcomeTab: Bool = true) {
         let ud = UserDefaults.standard
         if let savedTheme = ud.string(forKey: "sable.themeID.v2"),
            let parsed = EditorThemeID(rawValue: savedTheme) {
@@ -368,13 +368,15 @@ public final class WorkspaceState {
             self.defaultUseSpaces = ud.bool(forKey: "sable.defaultUseSpaces")
         }
 
-        let welcomeDoc = WorkspaceState.makeWelcomeDocument()
-        let p1 = EditorPane(tabs: [welcomeDoc], activeDocumentID: welcomeDoc.id)
+        let initialDoc = includeWelcomeTab
+            ? WorkspaceState.makeWelcomeDocument()
+            : EditorDocument(untitledTitle: "untitled", content: "", language: .plainText)
+        let p1 = EditorPane(tabs: [initialDoc], activeDocumentID: initialDoc.id)
         let p2 = EditorPane(tabs: [])
         self.primaryPane = p1
         self.secondaryPane = p2
         self.activePaneID = p1.id
-        self.initialWelcomeDocumentID = welcomeDoc.id
+        self.initialWelcomeDocumentID = initialDoc.id
 
         if restorePreviousSession {
             restoreSession()

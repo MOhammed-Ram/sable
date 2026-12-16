@@ -17,6 +17,11 @@ final class SableAppDelegate: NSObject, NSApplicationDelegate {
     static let sharedWorkspace = WorkspaceState(restorePreviousSession: !SnapshotDirector.isActive)
     static var hasClaimedInitialWindow = false
     static var openWorkspaces: [WorkspaceState] = [sharedWorkspace]
+    static weak var activeWorkspace: WorkspaceState?
+
+    static var targetWorkspace: WorkspaceState {
+        activeWorkspace ?? sharedWorkspace
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -56,7 +61,7 @@ final class SableAppDelegate: NSObject, NSApplicationDelegate {
         for url in urls {
             if url.lastPathComponent.hasPrefix("sable-stdin-") && url.path.hasPrefix("/tmp/") {
                 if let text = try? String(contentsOf: url, encoding: .utf8) {
-                    Self.sharedWorkspace.openScratchBuffer(title: "stdin", content: text)
+                    Self.targetWorkspace.openScratchBuffer(title: "stdin", content: text)
                     try? FileManager.default.removeItem(at: url)
                 }
                 continue
@@ -103,9 +108,9 @@ final class SableAppDelegate: NSObject, NSApplicationDelegate {
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) {
             if isDir.boolValue {
-                Self.sharedWorkspace.openFolder(url)
+                Self.targetWorkspace.openFolder(url)
             } else {
-                Self.sharedWorkspace.openFile(url, line: line)
+                Self.targetWorkspace.openFile(url, line: line)
             }
         }
     }
@@ -113,13 +118,14 @@ final class SableAppDelegate: NSObject, NSApplicationDelegate {
 
 private struct SableWindowRoot: View {
     @State private var workspace: WorkspaceState
+    @Environment(\.controlActiveState) private var controlActiveState
 
     init() {
         if !SableAppDelegate.hasClaimedInitialWindow {
             SableAppDelegate.hasClaimedInitialWindow = true
             _workspace = State(initialValue: SableAppDelegate.sharedWorkspace)
         } else {
-            let fresh = WorkspaceState(restorePreviousSession: false)
+            let fresh = WorkspaceState(restorePreviousSession: false, includeWelcomeTab: false)
             SableAppDelegate.openWorkspaces.append(fresh)
             _workspace = State(initialValue: fresh)
         }
@@ -129,8 +135,23 @@ private struct SableWindowRoot: View {
         MainWindowView(workspace: workspace)
             .frame(minWidth: 760, minHeight: 480)
             .focusedValue(\.workspace, workspace)
+            .handlesExternalEvents(preferring: Set(["*"]), allowing: Set(["*"]))
             .onAppear {
+                SableAppDelegate.activeWorkspace = workspace
                 workspace.applyWindowAppearance()
+            }
+            .onChange(of: controlActiveState) { _, newState in
+                if newState == .key {
+                    SableAppDelegate.activeWorkspace = workspace
+                }
+            }
+            .onDisappear {
+                if SableAppDelegate.activeWorkspace === workspace {
+                    SableAppDelegate.activeWorkspace = nil
+                }
+                if workspace !== SableAppDelegate.sharedWorkspace {
+                    SableAppDelegate.openWorkspaces.removeAll { $0 === workspace }
+                }
             }
     }
 }
@@ -682,6 +703,7 @@ struct SableApp: App {
             SableWindowRoot()
         }
         .defaultSize(width: 1220, height: 780)
+        .handlesExternalEvents(matching: Set<String>())
         .commands {
             SableAppCommands()
         }
@@ -691,6 +713,7 @@ struct SableApp: App {
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
+        .handlesExternalEvents(matching: Set<String>())
 
         Settings {
             SettingsView(workspace: SableAppDelegate.sharedWorkspace)
