@@ -66,16 +66,21 @@ public struct TabBarView: View {
                                 workspace.moveActiveTabToOtherPane()
                             }
 
-                            if let active = workspace.activeDocument, active.id != doc.id {
+                            if let active = workspace.activeDocument,
+                               active.id != doc.id,
+                               !active.isBinaryPreviewOnly,
+                               !doc.isBinaryPreviewOnly {
                                 Button("Compare with Active Tab") {
                                     workspace.compareDocuments(active, doc)
                                 }
                             }
 
-                            Button("Run in Terminal") {
-                                workspace.activePaneID = pane.id
-                                pane.activeDocumentID = doc.id
-                                workspace.runActiveFileInTerminal()
+                            if doc.canRunInTerminal {
+                                Button(doc.runnerLabel ?? "Run in Terminal") {
+                                    workspace.activePaneID = pane.id
+                                    pane.activeDocumentID = doc.id
+                                    workspace.runActiveFileInTerminal()
+                                }
                             }
 
                             Divider()
@@ -131,7 +136,7 @@ public struct TabBarView: View {
                     .help("\(label) (⌘B)")
                 }
 
-                if let previewKind = pane.activeDocument?.previewKind {
+                if let previewKind = pane.activeDocument?.previewKind, !previewKind.isBinaryPreviewOnly {
                     HStack(spacing: 1) {
                         viewModeButton(.source, icon: "doc.text", help: "\(previewKind.shortName) Source", theme: theme)
                         viewModeButton(.split, icon: "rectangle.split.2x1", help: "Split \(previewKind.shortName) Preview (⇧⌘V)", theme: theme)
@@ -257,7 +262,7 @@ private struct TabItemView: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: document.language.sfSymbolName)
+            Image(systemName: document.previewKind?.sfSymbolName ?? document.language.sfSymbolName)
                 .font(.system(size: 10.5))
                 .foregroundStyle(isActive ? theme.accent : theme.secondaryText)
 

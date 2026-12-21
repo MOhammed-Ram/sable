@@ -22,7 +22,9 @@ public final class FileWatcher {
             let fd = open(standardized.path, O_EVTONLY)
             guard fd >= 0 else { return }
 
-            let mask: DispatchSource.FileSystemEvent = [.write, .rename, .delete, .attrib, .extend]
+            // Watch actual content/path changes only — omit `.attrib` so Quick Look / Spotlight
+            // xattr/last-used metadata touches do not trigger spurious reload loops.
+            let mask: DispatchSource.FileSystemEvent = [.write, .rename, .delete, .extend]
             let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: mask, queue: self.queue)
 
             source.setEventHandler { [weak self] in

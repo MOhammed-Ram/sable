@@ -5,6 +5,7 @@ import WebKit
 /// Unified visual preview dispatcher for all preview-capable document formats.
 public struct DocumentPreviewView: View {
     public let kind: DocumentPreviewKind
+    public let document: EditorDocument?
     public let content: String
     public let fileURL: URL?
     public let workspaceRoot: URL?
@@ -12,18 +13,24 @@ public struct DocumentPreviewView: View {
     public let theme: EditorTheme
     public var zoomScale: CGFloat = 1.0
     public var onPinchMagnify: ((CGFloat) -> Void)? = nil
+    public var onOpenScratchTab: ((String, String) -> Void)? = nil
+    public var onSavedBinaryFile: ((URL, String) -> Void)? = nil
 
     public init(
         kind: DocumentPreviewKind,
+        document: EditorDocument? = nil,
         content: String,
         fileURL: URL?,
         workspaceRoot: URL? = nil,
         displayName: String,
         theme: EditorTheme,
         zoomScale: CGFloat = 1.0,
-        onPinchMagnify: ((CGFloat) -> Void)? = nil
+        onPinchMagnify: ((CGFloat) -> Void)? = nil,
+        onOpenScratchTab: ((String, String) -> Void)? = nil,
+        onSavedBinaryFile: ((URL, String) -> Void)? = nil
     ) {
         self.kind = kind
+        self.document = document
         self.content = content
         self.fileURL = fileURL
         self.workspaceRoot = workspaceRoot
@@ -31,6 +38,8 @@ public struct DocumentPreviewView: View {
         self.theme = theme
         self.zoomScale = zoomScale
         self.onPinchMagnify = onPinchMagnify
+        self.onOpenScratchTab = onOpenScratchTab
+        self.onSavedBinaryFile = onSavedBinaryFile
     }
 
     public var body: some View {
@@ -50,7 +59,8 @@ public struct DocumentPreviewView: View {
                 workspaceRoot: workspaceRoot,
                 displayName: displayName,
                 theme: theme,
-                zoomScale: zoomScale
+                zoomScale: zoomScale,
+                onPinchMagnify: onPinchMagnify
             )
         case .svg:
             WebDocumentPreviewView(
@@ -60,7 +70,8 @@ public struct DocumentPreviewView: View {
                 workspaceRoot: workspaceRoot,
                 displayName: displayName,
                 theme: theme,
-                zoomScale: zoomScale
+                zoomScale: zoomScale,
+                onPinchMagnify: onPinchMagnify
             )
         case .csv:
             TablePreviewView(
@@ -103,6 +114,39 @@ public struct DocumentPreviewView: View {
                 zoomScale: zoomScale,
                 onPinchMagnify: onPinchMagnify
             )
+        case .word:
+            WordDocumentPreviewView(
+                document: document,
+                fileURL: fileURL,
+                displayName: displayName,
+                theme: theme,
+                zoomScale: zoomScale,
+                onPinchMagnify: onPinchMagnify,
+                onOpenScratchTab: onOpenScratchTab,
+                onSavedBinaryFile: onSavedBinaryFile
+            )
+        case .excel:
+            ExcelDocumentPreviewView(
+                document: document,
+                fileURL: fileURL,
+                displayName: displayName,
+                theme: theme,
+                zoomScale: zoomScale,
+                onPinchMagnify: onPinchMagnify,
+                onOpenScratchTab: onOpenScratchTab,
+                onSavedBinaryFile: onSavedBinaryFile
+            )
+        case .pdf:
+            PDFDocumentPreviewView(
+                document: document,
+                fileURL: fileURL,
+                displayName: displayName,
+                theme: theme,
+                zoomScale: zoomScale,
+                onPinchMagnify: onPinchMagnify,
+                onOpenScratchTab: onOpenScratchTab,
+                onSavedBinaryFile: onSavedBinaryFile
+            )
         }
     }
 }
@@ -130,9 +174,14 @@ private struct WebDocumentPreviewView: View {
     let displayName: String
     let theme: EditorTheme
     let zoomScale: CGFloat
+    let onPinchMagnify: ((CGFloat) -> Void)?
 
     @State private var reloadNonce: Int = 0
     @State private var svgBackdrop: SVGBackdropStyle = .checker
+
+    private var scale: CGFloat {
+        max(0.5, min(3.0, zoomScale))
+    }
 
     private var renderedHTML: String {
         switch mode {
@@ -280,7 +329,7 @@ private struct WebDocumentPreviewView: View {
                 .help("Open in Default Browser")
             }
             .padding(.horizontal, 10)
-            .frame(height: 28)
+            .frame(height: 30)
             .background(theme.panelBackground)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(theme.border).frame(height: 1)
@@ -290,8 +339,9 @@ private struct WebDocumentPreviewView: View {
                 html: renderedHTML,
                 baseURL: fileURL?.deletingLastPathComponent(),
                 drawsBackground: mode == .html,
-                zoomScale: max(0.5, min(3.0, zoomScale)),
-                reloadNonce: reloadNonce
+                zoomScale: scale,
+                reloadNonce: reloadNonce,
+                onPageZoomChanged: onPinchMagnify
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -317,24 +367,27 @@ private struct SableWebViewRepresentable: NSViewRepresentable {
     let drawsBackground: Bool
     let zoomScale: CGFloat
     let reloadNonce: Int
+    let onPageZoomChanged: ((CGFloat) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> ZoomablePreviewWebView {
         let config = WKWebViewConfiguration()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = ZoomablePreviewWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
-        webView.allowsMagnification = true
+        webView.allowsMagnification = false
         webView.setValue(drawsBackground, forKey: "drawsBackground")
         webView.pageZoom = Double(zoomScale)
+        webView.onPageZoomChanged = onPageZoomChanged
         context.coordinator.loadIfNeeded(webView: webView, html: html, baseURL: baseURL, reloadNonce: reloadNonce)
         return webView
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ webView: ZoomablePreviewWebView, context: Context) {
+        webView.onPageZoomChanged = onPageZoomChanged
         webView.setValue(drawsBackground, forKey: "drawsBackground")
         let targetZoom = Double(zoomScale)
         if abs(webView.pageZoom - targetZoom) > 0.005 {
@@ -421,6 +474,7 @@ private struct TablePreviewView: View {
     @State private var filterText: String = ""
     @State private var sortColumn: Int? = nil
     @State private var sortAscending: Bool = true
+    @State private var copiedFeedback: Bool = false
     @State private var pinchStartScale: CGFloat? = nil
 
     private let maxVisibleRows = 500
@@ -508,6 +562,29 @@ private struct TablePreviewView: View {
                     .toggleStyle(.checkbox)
                     .font(.system(size: 11))
                     .foregroundStyle(theme.secondaryText)
+
+                Menu {
+                    Button("Copy Table (TSV for Excel / Sheets)") {
+                        copyTableText(OfficeDocumentEngine.serializeTSV(rows: parsed.rows))
+                    }
+                    Button("Copy Table (CSV)") {
+                        copyTableText(OfficeDocumentEngine.serializeCSV(rows: parsed.rows))
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: copiedFeedback ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 10.5))
+                        Text(copiedFeedback ? "Copied" : "Copy")
+                            .font(.system(size: 11))
+                    }
+                    .foregroundStyle(copiedFeedback ? theme.accent : theme.secondaryText)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Copy table to clipboard")
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
@@ -607,6 +684,14 @@ private struct TablePreviewView: View {
                                             .overlay(alignment: .trailing) {
                                                 Rectangle().fill(theme.border.opacity(0.5)).frame(width: 1)
                                             }
+                                            .contextMenu {
+                                                Button("Copy Cell") {
+                                                    copyTableText(cell)
+                                                }
+                                                Button("Copy Row (TSV)") {
+                                                    copyTableText(OfficeDocumentEngine.serializeTSV(rows: [row]))
+                                                }
+                                            }
                                     }
                                 }
                                 .background(rowIdx.isMultiple(of: 2) ? Color.clear : theme.panelBackground.opacity(0.42))
@@ -638,6 +723,16 @@ private struct TablePreviewView: View {
                 }
                 .onEnded { _ in pinchStartScale = nil }
         )
+    }
+
+    private func copyTableText(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copiedFeedback = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            copiedFeedback = false
+        }
     }
 }
 
@@ -949,14 +1044,13 @@ private struct RTFPreviewView: View {
     }
 
     var body: some View {
-        let attributed: AttributedString? = {
-            guard let data = source.data(using: .utf8),
-                  let nsAttr = try? NSAttributedString(
-                    data: data,
-                    options: [.documentType: NSAttributedString.DocumentType.rtf],
-                    documentAttributes: nil
-                  ) else { return nil }
-            return try? AttributedString(nsAttr, including: \.appKit)
+        let nsAttributed: NSAttributedString? = {
+            guard let data = source.data(using: .utf8) else { return nil }
+            return try? NSAttributedString(
+                data: data,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            )
         }()
 
         VStack(spacing: 0) {
@@ -974,28 +1068,38 @@ private struct RTFPreviewView: View {
                 Spacer()
             }
             .padding(.horizontal, 10)
-            .frame(height: 28)
+            .frame(height: 30)
             .background(theme.panelBackground)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(theme.border).frame(height: 1)
             }
 
-            ScrollView {
-                Group {
-                    if let attributed {
-                        Text(attributed)
-                            .scaleEffect(scale, anchor: .topLeading)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: 820, alignment: .leading)
-                    } else {
-                        Text("Unable to render RTF document.")
-                            .font(.system(size: 13 * scale))
-                            .foregroundStyle(theme.secondaryText)
+            if let nsAttributed {
+                let adapted = OfficeDocumentEngine.themeAdaptedAttributedString(nsAttributed, theme: theme)
+                ScrollView {
+                    Group {
+                        if let swiftAttr = try? AttributedString(adapted, including: \.appKit) {
+                            Text(swiftAttr)
+                                .scaleEffect(scale, anchor: .topLeading)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: 820, alignment: .leading)
+                        } else {
+                            Text(adapted.string)
+                                .font(.system(size: 13.5 * scale))
+                                .foregroundStyle(theme.primaryText)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: 820, alignment: .leading)
+                        }
                     }
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Unable to render RTF document.")
+                    .font(.system(size: 13 * scale))
+                    .foregroundStyle(theme.secondaryText)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(theme.editorBackground)

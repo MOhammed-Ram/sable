@@ -187,6 +187,11 @@ cat > "$CONTENTS/Info.plist" <<EOF
                 <string>net.daringfireball.markdown</string>
                 <string>public.log</string>
                 <string>public.data</string>
+                <string>org.openxmlformats.wordprocessingml.document</string>
+                <string>com.microsoft.word.doc</string>
+                <string>org.openxmlformats.spreadsheetml.sheet</string>
+                <string>com.microsoft.excel.xls</string>
+                <string>com.adobe.pdf</string>
             </array>
         </dict>
     </array>

@@ -74,39 +74,45 @@ public struct StatusBarView: View {
                 .help("Switch Git Branch")
             }
 
-            // Cursor telemetry
+            // Cursor telemetry (text documents) or viewer label (binary Office/PDF)
             if let doc {
-                Button {
-                    workspace.openGotoAnything(prefix: ":")
-                } label: {
-                    Text(cursorStatusText(for: doc))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(doc.cursorCount > 1 ? theme.accent : theme.secondaryText)
-                }
-                .buttonStyle(.plain)
-                .help("Go to Line (⌃G)")
-
-                Text(doc.isLargeFile ? "\(doc.lineCount) ln · Large File" : "\(doc.lineCount) ln · \(doc.wordCount) words")
-                    .font(.system(size: 11))
-                    .foregroundStyle(doc.isLargeFile ? Color.orange : theme.secondaryText.opacity(0.85))
-
-                if doc.fileURL != nil {
+                if doc.isBinaryPreviewOnly {
+                    Text(doc.binaryStatusSummary ?? "\(doc.previewKind?.shortName ?? "Document") · Preview")
+                        .font(.system(size: 11))
+                        .foregroundStyle(doc.hasBinaryUnsavedChanges ? theme.accent : theme.secondaryText)
+                } else {
                     Button {
-                        doc.followTail.toggle()
-                        workspace.flashStatus(doc.followTail ? "Following tail of \(doc.displayName)" : "Stopped following tail")
+                        workspace.openGotoAnything(prefix: ":")
                     } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.down.to.line")
-                                .font(.system(size: 10))
-                            if doc.followTail {
-                                Text("Tail")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                            }
-                        }
-                        .foregroundStyle(doc.followTail ? theme.accent : theme.secondaryText)
+                        Text(cursorStatusText(for: doc))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(doc.cursorCount > 1 ? theme.accent : theme.secondaryText)
                     }
                     .buttonStyle(.plain)
-                    .help("Toggle Follow Tail (tail -f)")
+                    .help("Go to Line (⌃G)")
+
+                    Text(doc.isLargeFile ? "\(doc.lineCount) ln · Large File" : "\(doc.lineCount) ln · \(doc.wordCount) words")
+                        .font(.system(size: 11))
+                        .foregroundStyle(doc.isLargeFile ? Color.orange : theme.secondaryText.opacity(0.85))
+
+                    if doc.fileURL != nil {
+                        Button {
+                            doc.followTail.toggle()
+                            workspace.flashStatus(doc.followTail ? "Following tail of \(doc.displayName)" : "Stopped following tail")
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.down.to.line")
+                                    .font(.system(size: 10))
+                                if doc.followTail {
+                                    Text("Tail")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                }
+                            }
+                            .foregroundStyle(doc.followTail ? theme.accent : theme.secondaryText)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Toggle Follow Tail (tail -f)")
+                    }
                 }
             }
 
@@ -120,7 +126,7 @@ public struct StatusBarView: View {
             Spacer()
 
             // Right metadata & selectors
-            if let doc {
+            if let doc, !doc.isBinaryPreviewOnly {
                 Menu {
                     Button("Spaces: 2") { doc.useSpaces = true; doc.tabWidth = 2 }
                     Button("Spaces: 4") { doc.useSpaces = true; doc.tabWidth = 4 }

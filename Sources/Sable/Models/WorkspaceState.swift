@@ -689,6 +689,7 @@ public final class WorkspaceState {
 
         let matchingDocs = allOpenDocuments.filter { $0.fileURL?.standardizedFileURL.path == path }
         for doc in matchingDocs {
+            guard doc.hasChangedOnDisk() else { continue }
             if !doc.isDirty {
                 do {
                     try doc.reloadFromDisk()
@@ -1067,7 +1068,25 @@ public final class WorkspaceState {
 
             let response = alert.runModal()
             if response == .alertFirstButtonReturn {
-                try? saveDocument(doc)
+                if doc.isBinaryPreviewOnly {
+                    if let handler = doc.binarySaveHandler {
+                        if !handler() { return }
+                    } else {
+                        do {
+                            let saved = try doc.saveBinaryDraft()
+                            if saved, let url = doc.fileURL {
+                                markBinaryFileSaved(at: url, message: "Saved \(doc.displayName)")
+                            } else if doc.hasBinaryUnsavedChanges {
+                                return
+                            }
+                        } catch {
+                            flashStatus("Save failed: \(error.localizedDescription)")
+                            return
+                        }
+                    }
+                } else {
+                    try? saveDocument(doc)
+                }
             } else if response == .alertThirdButtonReturn {
                 return
             }
@@ -1200,6 +1219,22 @@ public final class WorkspaceState {
 
     public func saveActiveDocument() {
         guard let doc = activeDocument else { return }
+        if doc.isBinaryPreviewOnly {
+            if doc.hasBinaryUnsavedChanges {
+                if let handler = doc.binarySaveHandler {
+                    _ = handler()
+                } else {
+                    do {
+                        if try doc.saveBinaryDraft(), let url = doc.fileURL {
+                            markBinaryFileSaved(at: url, message: "Saved \(doc.displayName)")
+                        }
+                    } catch {
+                        flashStatus("Save failed: \(error.localizedDescription)")
+                    }
+                }
+            }
+            return
+        }
         if doc.fileURL != nil {
             do {
                 try saveDocument(doc)
@@ -1210,6 +1245,15 @@ public final class WorkspaceState {
         } else {
             saveActiveDocumentAs()
         }
+    }
+
+    public func markBinaryFileSaved(at url: URL, message: String) {
+        let stdPath = url.standardizedFileURL.path
+        recentlySavedPaths[stdPath] = Date()
+        for doc in allOpenDocuments where doc.fileURL?.standardizedFileURL.path == stdPath {
+            doc.refreshDiskFingerprint()
+        }
+        flashStatus(message)
     }
 
     public func saveActiveDocumentAs() {

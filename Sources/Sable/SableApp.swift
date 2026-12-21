@@ -168,7 +168,9 @@ private struct SableAppCommands: Commands {
         let activeDoc = workspace.activeDocument
         let hasDoc = activeDoc != nil
         let previewKind = activeDoc?.previewKind
-        let isEditingCode = hasDoc && !(previewKind != nil && workspace.previewMode == .preview)
+        let isReadOnly = activeDoc?.isReadOnly == true
+        let isBinaryPreview = previewKind?.isBinaryPreviewOnly == true
+        let isEditingCode = hasDoc && !isReadOnly && !(previewKind != nil && workspace.previewMode == .preview)
         let hasDiskFile = activeDoc?.fileURL != nil
         let hasMultiCursor = (activeDoc?.cursorCount ?? 1) > 1
         let isRTFDoc = activeDoc?.content.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{\\rtf") ?? false
@@ -229,11 +231,11 @@ private struct SableAppCommands: Commands {
 
             Button("Save") { workspace.saveActiveDocument() }
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!hasDoc)
+                .disabled(!hasDoc || (isReadOnly && !(activeDoc?.hasBinaryUnsavedChanges == true)))
 
             Button("Save As…") { workspace.saveActiveDocumentAs() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-                .disabled(!hasDoc)
+                .disabled(!hasDoc || isReadOnly)
 
             Button("Reload from Disk") { workspace.reloadActiveDocumentFromDisk() }
                 .disabled(!hasDiskFile)
@@ -369,7 +371,7 @@ private struct SableAppCommands: Commands {
                 workspace.openFindPanel(withReplace: false)
             }
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(!hasDoc)
+            .disabled(!hasDoc || isBinaryPreview)
 
             Button("Find and Replace…") {
                 workspace.openFindPanel(withReplace: true)
@@ -415,13 +417,13 @@ private struct SableAppCommands: Commands {
                 workspace.openGotoAnything(prefix: "@")
             }
             .keyboardShortcut("r", modifiers: .command)
-            .disabled(!hasDoc)
+            .disabled(!hasDoc || isBinaryPreview)
 
             Button("Goto Line…") {
                 workspace.openGotoAnything(prefix: ":")
             }
             .keyboardShortcut("g", modifiers: .control)
-            .disabled(!hasDoc)
+            .disabled(!hasDoc || isBinaryPreview)
 
             Divider()
 
@@ -571,7 +573,7 @@ private struct SableAppCommands: Commands {
                 workspace.showInvisibles.toggle()
             }
 
-            if let previewKind {
+            if let previewKind, !isBinaryPreview {
                 Menu("\(previewKind.shortName) View") {
                     ForEach(DocumentViewMode.allCases) { mode in
                         Button {
@@ -594,7 +596,7 @@ private struct SableAppCommands: Commands {
                 workspace.showPreview.toggle()
             }
             .keyboardShortcut("v", modifiers: [.command, .shift])
-            .disabled(previewKind == nil)
+            .disabled(previewKind == nil || isBinaryPreview)
 
             Button(activeDoc?.followTail == true ? "Stop Following Tail" : "Follow Tail (tail -f)") {
                 if let doc = activeDoc {
@@ -602,7 +604,7 @@ private struct SableAppCommands: Commands {
                     workspace.flashStatus(doc.followTail ? "Following tail of \(doc.displayName)" : "Stopped following tail")
                 }
             }
-            .disabled(!hasDiskFile)
+            .disabled(!hasDiskFile || isBinaryPreview)
 
             Divider()
 

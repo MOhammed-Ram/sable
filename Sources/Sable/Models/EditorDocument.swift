@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PDFKit
 
 public enum LineEnding: String, CaseIterable, Sendable {
     case lf = "LF"
@@ -34,6 +35,21 @@ public final class EditorDocument: Identifiable {
     public var bookmarkedLines: Set<Int> = []
     public var followTail: Bool = false
     public var isLargeFile: Bool = false
+    public var isReadOnly: Bool = false
+    public var hasBinaryUnsavedChanges: Bool = false
+    public var binarySaveRequestRevision: Int = 0
+    public var binaryStatusSummary: String? = nil
+    public var diskModificationDate: Date? = nil
+    public var diskFileSize: UInt64? = nil
+    @ObservationIgnored public var binarySaveHandler: (() -> Bool)? = nil
+
+    // Per-document binary drafts (persist across tab switches & allow saving inactive tabs)
+    @ObservationIgnored public var excelDraftSheets: [ParsedExcelSheet]? = nil
+    @ObservationIgnored public var excelModifiedSheetIDs: Set<String> = []
+    @ObservationIgnored public var excelSelectedSheetIndex: Int = 0
+    @ObservationIgnored public var wordDraftAttributedText: NSAttributedString? = nil
+    @ObservationIgnored public var wordIsEditingDraft: Bool = false
+    @ObservationIgnored public var pdfDraftDocument: PDFDocument? = nil
     public static let largeFileThresholdBytes: Int = 1_500_000
 
     // One-shot navigation request (used by Goto Anything, Project Search, etc.)
@@ -72,6 +88,31 @@ public final class EditorDocument: Identifiable {
         self.wordCount = TextTransformEngine.wordCount(in: content)
         self.lineCount = TextTransformEngine.lineCount(in: content)
         self.isLargeFile = content.utf8.count >= Self.largeFileThresholdBytes
+        if let fileURL {
+            let fp = Self.diskFingerprint(for: fileURL)
+            self.diskModificationDate = fp.modificationDate
+            self.diskFileSize = fp.fileSize
+        }
+    }
+
+    public static func diskFingerprint(for url: URL) -> (modificationDate: Date?, fileSize: UInt64?) {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+            return (nil, nil)
+        }
+        return (attrs[.modificationDate] as? Date, attrs[.size] as? UInt64)
+    }
+
+    public func hasChangedOnDisk() -> Bool {
+        guard let fileURL else { return false }
+        let current = Self.diskFingerprint(for: fileURL)
+        return current.modificationDate != diskModificationDate || current.fileSize != diskFileSize
+    }
+
+    public func refreshDiskFingerprint() {
+        guard let fileURL else { return }
+        let current = Self.diskFingerprint(for: fileURL)
+        diskModificationDate = current.modificationDate
+        diskFileSize = current.fileSize
     }
 
     public var displayName: String {
@@ -79,7 +120,12 @@ public final class EditorDocument: Identifiable {
     }
 
     public var isDirty: Bool {
-        content != savedContent
+        isBinaryPreviewOnly ? hasBinaryUnsavedChanges : (content != savedContent)
+    }
+
+    public var supportsBinaryEditing: Bool {
+        guard let ext = fileURL?.pathExtension.lowercased() else { return false }
+        return ext == "xlsx" || ext == "docx" || ext == "pdf"
     }
 
     public var relativePathDescription: String {
@@ -100,6 +146,10 @@ public final class EditorDocument: Identifiable {
 
     public var supportsPreview: Bool {
         previewKind != nil
+    }
+
+    public var isBinaryPreviewOnly: Bool {
+        previewKind?.isBinaryPreviewOnly == true
     }
 
     public func updateFromEditorText(_ newText: String) {
@@ -133,36 +183,113 @@ public final class EditorDocument: Identifiable {
         content = reloaded.content
         savedContent = reloaded.content
         lineEnding = reloaded.lineEnding
+        isReadOnly = reloaded.isReadOnly
+        clearBinaryDrafts()
         isLargeFile = content.utf8.count >= Self.largeFileThresholdBytes
         wordCount = isLargeFile ? 0 : TextTransformEngine.wordCount(in: content)
         lineCount = TextTransformEngine.lineCount(in: content)
         hasExternalChange = false
+        refreshDiskFingerprint()
         externalRevision += 1
     }
 
     public func save() throws {
-        guard let url = fileURL else { return }
+        guard !isReadOnly, let url = fileURL else { return }
         try content.write(to: url, atomically: true, encoding: .utf8)
         savedContent = content
         hasExternalChange = false
+        refreshDiskFingerprint()
     }
 
     public func saveAs(to url: URL) throws {
+        guard !isReadOnly else { return }
         try content.write(to: url, atomically: true, encoding: .utf8)
         fileURL = url
         savedContent = content
         hasExternalChange = false
         language = SyntaxLanguage.detect(for: url)
+        refreshDiskFingerprint()
+    }
+
+    public func clearBinaryDrafts() {
+        excelDraftSheets = nil
+        excelModifiedSheetIDs.removeAll()
+        wordDraftAttributedText = nil
+        wordIsEditingDraft = false
+        pdfDraftDocument = nil
+        hasBinaryUnsavedChanges = false
+    }
+
+    /// Saves any in-memory binary draft (Excel, Word, or PDF) directly to disk — works even when the tab is inactive.
+    public func saveBinaryDraft() throws -> Bool {
+        guard isBinaryPreviewOnly, hasBinaryUnsavedChanges, let url = fileURL else {
+            return !hasBinaryUnsavedChanges
+        }
+        switch previewKind {
+        case .excel:
+            guard var sheets = excelDraftSheets, !excelModifiedSheetIDs.isEmpty else { return false }
+            try OfficeDocumentEngine.saveExcelWorkbook(sheets: sheets, modifiedSheetIDs: excelModifiedSheetIDs, to: url)
+            for idx in sheets.indices {
+                sheets[idx].editedFormulaKeys.removeAll()
+            }
+            excelDraftSheets = sheets
+            excelModifiedSheetIDs.removeAll()
+            hasBinaryUnsavedChanges = false
+            refreshDiskFingerprint()
+            let label = sheets.count == 1 ? "1 sheet" : "\(sheets.count) sheets"
+            binaryStatusSummary = "Excel · \(label)"
+            return true
+
+        case .word:
+            guard let attr = wordDraftAttributedText else { return false }
+            try OfficeDocumentEngine.saveWordDocument(attr, to: url)
+            hasBinaryUnsavedChanges = false
+            refreshDiskFingerprint()
+            binaryStatusSummary = wordIsEditingDraft ? "Word · Editing" : "Word · Preview"
+            return true
+
+        case .pdf:
+            guard let pdfDoc = pdfDraftDocument else { return false }
+            guard pdfDoc.write(to: url) else {
+                throw NSError(domain: "SableOffice", code: 20, userInfo: [NSLocalizedDescriptionKey: "Failed to save PDF annotations."])
+            }
+            hasBinaryUnsavedChanges = false
+            refreshDiskFingerprint()
+            binaryStatusSummary = "PDF · Page 1 of \(pdfDoc.pageCount)"
+            return true
+
+        default:
+            return false
+        }
     }
 
     public static func load(from url: URL) throws -> EditorDocument {
+        let ext = url.pathExtension.lowercased()
+
+        // Rich binary documents handled by Sable's native viewers (Word, Excel, PDF)
+        let officeAndPDFExts: Set<String> = ["docx", "doc", "xlsx", "xls", "pdf"]
+        if officeAndPDFExts.contains(ext) {
+            let doc = EditorDocument(fileURL: url, content: "", language: .plainText)
+            doc.isReadOnly = true
+            switch ext {
+            case "docx", "doc": doc.binaryStatusSummary = "Word · Preview"
+            case "xlsx": doc.binaryStatusSummary = "Excel"
+            case "xls": doc.binaryStatusSummary = "Excel (.xls) · Read-Only"
+            case "pdf": doc.binaryStatusSummary = "PDF"
+            default: break
+            }
+            return doc
+        }
+
         let data = try Data(contentsOf: url)
-        let binaryExts: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "ico", "icns", "pdf", "zip", "gz", "tar", "dmg", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "mov"]
-        let isBinary = binaryExts.contains(url.pathExtension.lowercased()) || data.prefix(512).contains(0)
+        let binaryExts: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "ico", "icns", "zip", "gz", "tar", "dmg", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "mov"]
+        let isBinary = binaryExts.contains(ext) || data.prefix(512).contains(0)
         if isBinary {
             let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
             let preview = "// Binary file: \(url.lastPathComponent) (\(sizeStr))\n// Binary files cannot be edited as plain text.\n"
-            return EditorDocument(fileURL: url, content: preview, language: .plainText)
+            let doc = EditorDocument(fileURL: url, content: preview, language: .plainText)
+            doc.isReadOnly = true
+            return doc
         }
         let text = String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .isoLatin1)

@@ -17,7 +17,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/MOhammed-Ram/sable/releases/latest"><strong>Download v1.2.3 (.dmg)</strong></a>
+    <a href="https://github.com/MOhammed-Ram/sable/releases/latest"><strong>Download v1.3.0 (.dmg)</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="https://mohammed-ram.github.io/sable/"><strong>Website</strong></a>
     &nbsp;&middot;&nbsp;
@@ -89,6 +89,7 @@ Most modern editors ship an entire web browser just to edit text. **Sable** is w
 - **Navigation, Folding & Bookmarks**: Goto Anything (`⌘P`), Goto Symbol (`⌘R`), Goto Line (`⌃G`), non-destructive AppKit code folding (`⌥⌘[` / `⌥⌘]`), gutter bookmarks (`⌘F2` / `F2`), and drag-to-reorder tabs across Single / 2-Column / 2-Row splits and multiple windows (`⇧⌘N`).
 - **Search, Diff & Watching**: In-file Find (`⌘F`) & Replace (`⌥⌘F`), Project Search (`⇧⌘F`) with regex/case/whole-word/path filters, side-by-side **Diff Viewer**, live `DispatchSource` external file watching, and **Follow Tail** (`tail -f`).
 - **Autocomplete & Text Tools**: Lightweight identifier/keyword/snippet completion popup (`⌃Space`) backed by editable `snippets.json`, plus Format/Minify JSON, Sort Lines, Deduplicate, Case Transforms, Base64, URL encode/decode, UUID, ISO timestamp, RTF-to-plain-text, and `LF` ↔ `CRLF` conversion.
+- **Office & Document Previews**: Open and edit **Word** (`.docx`/`.doc` vector preview + rich-text editor), **Excel** (`.xlsx`/`.xls` spreadsheet grid with sticky headers, resizable columns, formulas, `xl/styles.xml` colors, keyboard navigation, TSV copy/paste, column stats, and undo), **PDF** (native `PDFKit` viewer with highlight & note annotations), plus live View Mode for **Markdown, HTML, SVG, CSV/TSV, JSON, XML, and RTF**.
 - **Git & Terminal**: Status-bar branch switcher, create branch, fetch/pull, gutter diff markers, interactive multi-tab PTY terminal (`⌃\``), Zen / Distraction-Free Mode (`⌃⇧⌘F`), and custom right-click context menus across editor, tabs, sidebar, and terminal.
 
 ---
@@ -97,7 +98,7 @@ Most modern editors ship an entire web browser just to edit text. **Sable** is w
 
 ### Ready-to-Use macOS App (Apple Silicon `arm64`, macOS 14+)
 
-1. Download **`Sable-v1.2.3-macOS-arm64.dmg`** (or `.zip`) from the [**Latest Release**](https://github.com/MOhammed-Ram/sable/releases/latest).
+1. Download **`Sable-v1.3.0-macOS-arm64.dmg`** (or `.zip`) from the [**Latest Release**](https://github.com/MOhammed-Ram/sable/releases/latest).
 2. Drag **`Sable.app`** into **`/Applications`**.
 3. On first launch on a new Mac *(since this personal release is not Apple-notarized)*, clear quarantine once:
    ```bash

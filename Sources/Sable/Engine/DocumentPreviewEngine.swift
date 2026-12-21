@@ -10,8 +10,19 @@ public enum DocumentPreviewKind: String, CaseIterable, Identifiable, Sendable, E
     case json
     case xml
     case rtf
+    case word
+    case excel
+    case pdf
 
     public var id: String { rawValue }
+
+    /// Whether this format is a binary document that opens directly in read-only preview mode (no text source mode).
+    public var isBinaryPreviewOnly: Bool {
+        switch self {
+        case .word, .excel, .pdf: return true
+        default: return false
+        }
+    }
 
     public var shortName: String {
         switch self {
@@ -23,6 +34,9 @@ public enum DocumentPreviewKind: String, CaseIterable, Identifiable, Sendable, E
         case .json: return "JSON"
         case .xml: return "XML"
         case .rtf: return "RTF"
+        case .word: return "Word"
+        case .excel: return "Excel"
+        case .pdf: return "PDF"
         }
     }
 
@@ -35,16 +49,20 @@ public enum DocumentPreviewKind: String, CaseIterable, Identifiable, Sendable, E
         case .json: return "JSON Tree View"
         case .xml: return "XML Tree View"
         case .rtf: return "Formatted RTF Preview"
+        case .word: return "Word Document Viewer"
+        case .excel: return "Excel Spreadsheet Viewer"
+        case .pdf: return "PDF Document Viewer"
         }
     }
 
     public var sfSymbolName: String {
         switch self {
-        case .markdown, .rtf: return "doc.richtext"
+        case .markdown, .rtf, .word: return "doc.richtext"
         case .html: return "globe"
         case .svg: return "square.on.circle"
-        case .csv, .tsv: return "tablecells"
+        case .csv, .tsv, .excel: return "tablecells"
         case .json, .xml: return "list.bullet.indent"
+        case .pdf: return "doc.text.magnifyingglass"
         }
     }
 
@@ -59,6 +77,9 @@ public enum DocumentPreviewKind: String, CaseIterable, Identifiable, Sendable, E
             case "json", "jsonc", "webmanifest": return .json
             case "xml", "plist": return .xml
             case "rtf": return .rtf
+            case "docx", "doc": return .word
+            case "xlsx", "xls": return .excel
+            case "pdf": return .pdf
             default: break
             }
         }

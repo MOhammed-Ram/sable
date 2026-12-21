@@ -47,9 +47,10 @@ private struct EditorPaneView: View {
                     ? workspace.canvasZoom
                     : (workspace.fontSize / 13.5)
 
-                if let previewKind = doc.previewKind, workspace.previewMode == .preview {
+                if let previewKind = doc.previewKind, (previewKind.isBinaryPreviewOnly || workspace.previewMode == .preview) {
                     DocumentPreviewView(
                         kind: previewKind,
+                        document: doc,
                         content: doc.content,
                         fileURL: doc.fileURL,
                         workspaceRoot: workspace.rootFolderURL,
@@ -62,8 +63,15 @@ private struct EditorPaneView: View {
                             } else {
                                 workspace.fontSize = max(10, min(32, 13.5 * newScale))
                             }
+                        },
+                        onOpenScratchTab: { title, text in
+                            workspace.openScratchBuffer(title: title, content: text)
+                        },
+                        onSavedBinaryFile: { url, msg in
+                            workspace.markBinaryFileSaved(at: url, message: msg)
                         }
                     )
+                    .id(doc.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let previewKind = doc.previewKind, workspace.previewMode == .split {
                     HSplitView {
@@ -74,6 +82,7 @@ private struct EditorPaneView: View {
 
                         DocumentPreviewView(
                             kind: previewKind,
+                            document: doc,
                             content: doc.content,
                             fileURL: doc.fileURL,
                             workspaceRoot: workspace.rootFolderURL,
@@ -86,8 +95,15 @@ private struct EditorPaneView: View {
                                 } else {
                                     workspace.fontSize = max(10, min(32, 13.5 * newScale))
                                 }
+                            },
+                            onOpenScratchTab: { title, text in
+                                workspace.openScratchBuffer(title: title, content: text)
+                            },
+                            onSavedBinaryFile: { url, msg in
+                                workspace.markBinaryFileSaved(at: url, message: msg)
                             }
                         )
+                        .id(doc.id)
                         .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
@@ -102,7 +118,9 @@ private struct EditorPaneView: View {
         }
         .background(theme.editorBackground)
         .onTapGesture {
-            workspace.activePaneID = pane.id
+            if workspace.activePaneID != pane.id {
+                workspace.activePaneID = pane.id
+            }
         }
     }
 
